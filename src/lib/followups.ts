@@ -84,7 +84,14 @@ export type StopReason =
   | "finished";
 
 /** Why a proposal is left alone for now, without closing the chase. */
-export type SkipReason = "not_sent" | "no_email" | "agency_address";
+export type SkipReason =
+  | "not_sent"
+  | "no_email"
+  | "agency_address"
+  /** Staff have switched reminders off on the Email Templates page. */
+  | "reminders_off"
+  /** It was sent before reminders were last switched on. */
+  | "before_switch_on";
 
 /** What the rules need to know about a proposal. Nothing else is read. */
 export interface ProposalFacts {
@@ -103,6 +110,17 @@ export interface ProposalFacts {
   /** Where a chase would go: the signer's address, else the client's. */
   clientEmail: string | null;
   unsubscribedAt: string | null;
+  /**
+   * The staff switch on the Email Templates page. Left out, the rules
+   * behave as if it were on, which is what the pure tests rely on.
+   */
+  remindersOn?: boolean;
+  /**
+   * When reminders were last switched on. A proposal sent before this is
+   * never started on a chase: switching on is for what is sent from then,
+   * not for the backlog.
+   */
+  remindersFrom?: string | null;
 }
 
 /** The follow-up row, as the rules see it. */
@@ -210,6 +228,23 @@ export function blockerFor(
   return null;
 }
 
+/**
+ * Why a proposal with no chase yet should not be given one.
+ *
+ * Only ever asked at the door. A chase that has already started is not
+ * touched by this: a client part way through their reminders carries on
+ * when the switch comes back on.
+ */
+export function enrolmentHold(
+  p: ProposalFacts,
+): "reminders_off" | "before_switch_on" | null {
+  if (p.remindersOn === false) return "reminders_off";
+  const from = ms(p.remindersFrom ?? null);
+  if (from === null) return null;
+  const sent = ms(p.sentAt);
+  return sent === null || sent < from ? "before_switch_on" : null;
+}
+
 /** When this stage began: the link going out, or the signature. */
 export function stageStart(p: ProposalFacts, stage: FollowUpStage): Date | null {
   const t = ms(stage === "unsigned" ? p.sentAt : p.signedAt);
@@ -299,6 +334,8 @@ export function decide(
     if (blocker) {
       return { action: "skip", why: blocker.kind === "stop" ? blocker.reason : blocker.why };
     }
+    const hold = enrolmentHold(p);
+    if (hold) return { action: "skip", why: hold };
     const start = stageStart(p, stage);
     const due = email1DueAt(p, stage);
     if (!start || !due) return { action: "skip", why: "not_sent" };

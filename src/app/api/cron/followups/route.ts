@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import { followUpWebhooksConfigured } from "@/lib/make-webhook";
 import { runFollowUps } from "@/lib/followup-run";
+import { loadFollowUpSettings, type FollowUpSettings } from "@/lib/followup-store";
+import { createAdminClient } from "@/utils/server";
 
 /**
  * THE CHASE EMAILS, ONCE AN HOUR AT HALF PAST.
@@ -74,6 +76,30 @@ export async function GET(request: NextRequest) {
     });
   }
 
+  // The team's own switch, on the Email Templates page. Read after the
+  // deployment's switch, so a deployment that is off never touches the
+  // database at all.
+  let settings: FollowUpSettings;
+  try {
+    settings = await loadFollowUpSettings(await createAdminClient());
+  } catch (error) {
+    console.error("[followups] could not read the reminder switch:", error);
+    return NextResponse.json(
+      { error: "Could not read the reminder switch, so nothing was sent." },
+      { status: 500 },
+    );
+  }
+  if (!settings.enabled && !dry) {
+    return NextResponse.json({
+      message:
+        "Reminders are switched off on the Email Templates page, so nothing " +
+        "was sent or written.",
+      enabled,
+      switchedOnInPortal: false,
+      sent: 0,
+    });
+  }
+
   const hooks = followUpWebhooksConfigured();
   const missing = [
     ...(hooks.email ? [] : ["MAKE_FOLLOWUP_WEBHOOK_URL"]),
@@ -113,7 +139,15 @@ export async function GET(request: NextRequest) {
   try {
     const report = await runFollowUps({ dry, now, only });
     return NextResponse.json(
-      { enabled, webhooks, missing, only, ...report },
+      {
+        enabled,
+        switchedOnInPortal: settings.enabled,
+        appliesFrom: settings.appliesFrom,
+        webhooks,
+        missing,
+        only,
+        ...report,
+      },
       {
         // A real run that had to be refused should look like a failure in
         // the cron log, not like a quiet morning.

@@ -12,6 +12,7 @@ import { createAdminClient } from "@/utils/server";
 import { FOLLOWUP_FROM_EMAIL } from "@/lib/make-webhook";
 import {
   blockerFor,
+  enrolmentHold,
   displayDueAt,
   formatSydney,
   MANUAL_STOP_REASONS,
@@ -32,8 +33,10 @@ import {
 export type FollowUpTone = "running" | "stopped" | "done" | "idle" | "warning";
 
 export interface FollowUpView {
-  /** False while FOLLOWUPS_ENABLED is off. The card says so. */
+  /** False while FOLLOWUPS_ENABLED is off, or the team's switch is. The card says so. */
   switchedOn: boolean;
+  /** True when it is the team's own switch, on Email Templates, that is off. */
+  offInPortal: boolean;
   tone: FollowUpTone;
   headline: string;
   detail: string | null;
@@ -80,6 +83,10 @@ const ON_HOLD: Record<string, string> = {
   no_email: "There is no email address on file for this client.",
   agency_address:
     "The client email is one of our own addresses, so this is treated as a test and never chased.",
+  reminders_off:
+    "Reminders are switched off, so this proposal has not been started on them.",
+  before_switch_on:
+    "This proposal was sent before reminders were switched on, so it is not chased.",
 };
 
 const AUTO_STOPS: Record<"completed" | "superseded" | "unsubscribed", string> = {
@@ -129,7 +136,10 @@ export async function loadFollowUpView(proposalId: string): Promise<FollowUpView
     } else if (blocker) {
       detail = ON_HOLD[blocker.why];
     } else {
-      detail = "This proposal will be picked up at the next hourly run.";
+      const hold = enrolmentHold(facts);
+      detail = hold
+        ? ON_HOLD[hold]
+        : "This proposal will be picked up at the next hourly run.";
     }
   } else if (row.stoppedAt) {
     const reason = (row.stopReason ?? "other") as StopReason;
@@ -186,7 +196,9 @@ export async function loadFollowUpView(proposalId: string): Promise<FollowUpView
     MANUAL_STOP_REASONS.includes(row?.stopReason as ManualStopReason);
 
   return {
-    switchedOn: process.env.FOLLOWUPS_ENABLED === "true",
+    switchedOn:
+      process.env.FOLLOWUPS_ENABLED === "true" && facts.remindersOn !== false,
+    offInPortal: facts.remindersOn === false,
     tone,
     headline,
     detail,

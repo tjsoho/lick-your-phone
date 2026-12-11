@@ -1,10 +1,15 @@
 import { listEmailTemplates } from "@/server-actions/email-templates";
 import EmailTemplatesPanel from "@/components/admin/EmailTemplatesPanel";
+import RemindersSwitch from "@/components/admin/RemindersSwitch";
+import { getReminderSwitch } from "@/server-actions/followups";
 
 export const dynamic = "force-dynamic";
 
 export default async function EmailTemplatesPage() {
-  const { data: templates, error } = await listEmailTemplates();
+  const [{ data: templates, error }, reminders] = await Promise.all([
+    listEmailTemplates(),
+    getReminderSwitch(),
+  ]);
 
   return (
     <div className="mx-auto max-w-[72rem]">
@@ -26,6 +31,7 @@ export default async function EmailTemplatesPage() {
       </header>
 
       <div className="animate-rise" style={{ animationDelay: "80ms" }}>
+        <RemindersSwitch initial={reminders} />
         <EmailTemplatesPanel templates={templates} loadError={error} />
       </div>
     </div>

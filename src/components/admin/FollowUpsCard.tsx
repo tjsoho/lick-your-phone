@@ -109,6 +109,16 @@ export default function FollowUpsCard({
           <p className="font-body text-[11px] leading-relaxed text-[#8A6E2A]">
             Follow-ups are switched off at the moment, so nothing will be
             sent. The dates here show what would happen if they were on.
+            {view.offInPortal && (
+              <>
+                {" "}
+                Switch them back on from{" "}
+                <a href="/admin/email-templates" className="underline">
+                  Email Templates
+                </a>
+                .
+              </>
+            )}
           </p>
         </div>
       )}

@@ -13,6 +13,7 @@ import {
   alertDueDate,
   alertTaskTitle,
   blockerFor,
+  enrolmentHold,
   checkFollowUpTemplates,
   decide,
   displayDueAt,
@@ -674,6 +675,96 @@ test("the task is due the next business day", () => {
   assert.equal(alertDueDate(dec(14)), "2026-12-15");
   assert.equal(alertDueDate(dec(18)), "2026-12-21"); // Friday to Monday
   assert.equal(alertDueDate(dec(24)), "2026-12-29"); // over Christmas
+});
+
+console.log("\nThe switch on the Email Templates page");
+
+test("with nothing said about the switch, the rules behave as if it were on", () => {
+  assert.equal(enrolmentHold(proposal()), null);
+  assert.equal(decide(proposal(), null, dec(10, "10:05")).action, "enrol");
+});
+
+test("switched off: a sent proposal is not started on a chase", () => {
+  const d = decide(proposal({ remindersOn: false }), null, dec(10, "10:05"));
+  assert.deepEqual(d, { action: "skip", why: "reminders_off" });
+});
+
+test("switched on: a proposal sent before the switch-on is left alone", () => {
+  const p = proposal({
+    sentAt: dec(8, "10:00").toISOString(),
+    remindersOn: true,
+    remindersFrom: dec(9, "12:00").toISOString(),
+  });
+  assert.deepEqual(decide(p, null, dec(14)), { action: "skip", why: "before_switch_on" });
+});
+
+test("switched on: a proposal sent after the switch-on is enrolled", () => {
+  const p = proposal({
+    sentAt: dec(9, "12:01").toISOString(),
+    remindersOn: true,
+    remindersFrom: dec(9, "12:00").toISOString(),
+  });
+  assert.equal(decide(p, null, dec(10)).action, "enrol");
+});
+
+test("a proposal sent at the very moment of the switch-on counts as new", () => {
+  const at = dec(9, "12:00").toISOString();
+  const p = proposal({ sentAt: at, remindersOn: true, remindersFrom: at });
+  assert.equal(decide(p, null, dec(10)).action, "enrol");
+});
+
+test("signed, but sent before the switch-on: not started on the form reminders", () => {
+  const p = proposal({
+    status: "signed",
+    sentAt: dec(1, "10:00").toISOString(),
+    signedAt: dec(10, "10:00").toISOString(),
+    remindersOn: true,
+    remindersFrom: dec(9, "12:00").toISOString(),
+  });
+  assert.deepEqual(decide(p, null, dec(14)), { action: "skip", why: "before_switch_on" });
+});
+
+test("signed with no sent date on record: treated as old, and left alone", () => {
+  const p = proposal({
+    status: "signed",
+    sentAt: null,
+    signedAt: dec(10, "10:00").toISOString(),
+    remindersOn: true,
+    remindersFrom: dec(9, "12:00").toISOString(),
+  });
+  assert.deepEqual(decide(p, null, dec(14)), { action: "skip", why: "before_switch_on" });
+});
+
+test("a finished client is still reported as finished, not as too old", () => {
+  const p = proposal({
+    status: "intake_complete",
+    sentAt: dec(1, "10:00").toISOString(),
+    remindersOn: true,
+    remindersFrom: dec(9, "12:00").toISOString(),
+  });
+  assert.deepEqual(decide(p, null, dec(14)), { action: "skip", why: "completed" });
+});
+
+test("a chase already running carries on after an off and on", () => {
+  // Sent on the 8th and enrolled. The switch went off and back on on the
+  // 9th, which moves the line for new proposals but not for this one.
+  const p = proposal({
+    sentAt: dec(8, "10:00").toISOString(),
+    remindersOn: true,
+    remindersFrom: dec(9, "12:00").toISOString(),
+  });
+  const d = decide(
+    p,
+    row({ anchorAt: dec(8, "10:00").toISOString(), nextDueAt: dec(10).toISOString() }),
+    dec(10),
+  );
+  assert.equal(d.action, "send");
+});
+
+test("a client who finishes while the switch is off is still closed off", () => {
+  const p = proposal({ status: "intake_complete", remindersOn: false });
+  const d = decide(p, row({ stage: "awaiting_onboarding", step: 1 }), dec(14));
+  assert.deepEqual(d, { action: "stop", reason: "completed" });
 });
 
 console.log("\nDates in words");

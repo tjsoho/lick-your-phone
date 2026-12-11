@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache";
 import { createAdminClient, createClient } from "@/utils/server";
 import { MANUAL_STOP_REASONS, type ManualStopReason } from "@/lib/followups";
 import {
+  loadFollowUpSettings,
+  setFollowUpsSwitch,
   resumeFollowUpByStaff,
   setFollowUpCompletedByStaff,
   setFollowUpRepByStaff,
@@ -116,4 +118,61 @@ export async function setFollowUpRep(
   return asStaff(proposalId, (admin) =>
     setFollowUpRepByStaff(admin, proposalId, repId),
   );
+}
+
+/**
+ * THE SWITCH ON THE EMAIL TEMPLATES PAGE.
+ *
+ * One switch for all three reminders. Off means nobody is emailed. On means
+ * reminders start for proposals sent from that moment, never for the
+ * backlog. `available` is false on a copy of the portal that is not set up
+ * to send at all, so the page can say so instead of showing a switch that
+ * does nothing.
+ */
+export interface ReminderSwitch {
+  enabled: boolean;
+  appliesFrom: string | null;
+  available: boolean;
+  error: string | null;
+}
+
+const reminderSwitchAvailable = () => process.env.FOLLOWUPS_ENABLED === "true";
+
+export async function getReminderSwitch(): Promise<ReminderSwitch> {
+  try {
+    const admin = await createAdminClient();
+    if (!(await requireStaff(admin))) {
+      return { enabled: false, appliesFrom: null, available: false, error: "Not signed in." };
+    }
+    const settings = await loadFollowUpSettings(admin);
+    return { ...settings, available: reminderSwitchAvailable(), error: null };
+  } catch (err) {
+    return {
+      enabled: false,
+      appliesFrom: null,
+      available: false,
+      error: (err as Error).message,
+    };
+  }
+}
+
+export async function setReminderSwitch(enabled: boolean): Promise<ReminderSwitch> {
+  try {
+    const admin = await createAdminClient();
+    const actor = await requireStaff(admin);
+    if (!actor) {
+      return { enabled: false, appliesFrom: null, available: false, error: "Not signed in." };
+    }
+    const settings = await setFollowUpsSwitch(admin, enabled === true, actor);
+    revalidatePath("/admin");
+    revalidatePath("/admin/email-templates");
+    return { ...settings, available: reminderSwitchAvailable(), error: null };
+  } catch (err) {
+    return {
+      enabled: false,
+      appliesFrom: null,
+      available: false,
+      error: (err as Error).message,
+    };
+  }
 }

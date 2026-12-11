@@ -141,6 +141,12 @@ async function main() {
     await setProposal({ status: "sent", sent_at: syd("2027-02-01", "10:00").toISOString() });
   };
 
+  // Every step below expects reminders to be on. With the switch off the
+  // rules would refuse to start a chase and the failures would mislead.
+  if (!(await store.loadFollowUpSettings(admin)).enabled) {
+    throw new Error("Refusing to run: reminders are switched off on the Email Templates page.");
+  }
+
   try {
     await reset();
 
@@ -150,6 +156,22 @@ async function main() {
       const r = await pass(syd("2027-02-01", "09:30"));
       assert.equal(r.sent.length + r.enrolled.length, 0);
       assert.equal(await row(), null);
+    });
+
+    await test("sent before reminders were switched on: never started, never emailed", async () => {
+      const settings = await store.loadFollowUpSettings(admin);
+      const before = new Date(new Date(settings.appliesFrom).getTime() - 86_400_000);
+      await setProposal({ status: "sent", sent_at: before.toISOString() });
+      // The hook that fires when a link goes out, then a month of mornings.
+      await store.syncFollowUp(TEST_PROPOSAL_ID);
+      assert.equal(await row(), null);
+      for (const day of ["2027-02-03", "2027-02-10", "2027-02-17", "2027-03-01"]) {
+        const r = await pass(syd(day, "09:30"));
+        assert.equal(r.enrolled.length + r.sent.length, 0, JSON.stringify(r));
+      }
+      assert.equal(await row(), null);
+      assert.equal(emails().length + alerts().length, 0);
+      await reset();
     });
 
     await sendLink();

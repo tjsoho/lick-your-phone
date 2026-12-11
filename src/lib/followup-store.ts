@@ -155,6 +155,61 @@ export async function loadFollowUpRow(
   return (await loadFollowUpRows(admin, [proposalId])).get(proposalId) ?? null;
 }
 
+/** The staff switch, and when it was last turned on. */
+export interface FollowUpSettings {
+  enabled: boolean;
+  /** Reminders start only for proposals sent from here on. */
+  appliesFrom: string;
+}
+
+/**
+ * Read the switch.
+ *
+ * It throws rather than guessing. A run that cannot tell whether the team
+ * switched reminders off must not send, and a hook that cannot tell must
+ * not start a chase. Both callers already treat a throw as "do nothing".
+ */
+export async function loadFollowUpSettings(admin: Admin): Promise<FollowUpSettings> {
+  const { data, error } = await admin
+    .from("followup_settings")
+    .select("enabled, applies_from")
+    .eq("id", "main")
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) throw new Error("The reminder settings row is missing.");
+  return {
+    enabled: data.enabled === true,
+    appliesFrom: data.applies_from as string,
+  };
+}
+
+/**
+ * Turn reminders on or off, from the Email Templates page.
+ *
+ * Off: nothing is sent to anybody. On: the clock for "new" starts now, so
+ * only proposals sent from this moment are started on a chase. A chase that
+ * was already running carries on. Guarded by the state it expects, so two
+ * people pressing it together do one thing between them.
+ */
+export async function setFollowUpsSwitch(
+  admin: Admin,
+  enabled: boolean,
+  actor: Actor,
+): Promise<FollowUpSettings> {
+  const nowIso = new Date().toISOString();
+  const patch = enabled
+    ? { enabled: true, applies_from: nowIso, updated_at: nowIso, updated_by: actor.id }
+    : { enabled: false, updated_at: nowIso, updated_by: actor.id };
+  const { error } = await admin
+    .from("followup_settings")
+    .update(patch)
+    .eq("id", "main")
+    .eq("enabled", !enabled);
+  if (error) throw new Error(error.message);
+  console.log(`[followups] reminders switched ${enabled ? "on" : "off"} by ${actor.name}`);
+  return loadFollowUpSettings(admin);
+}
+
 /**
  * Read proposals the way the rules want them.
  *
@@ -202,6 +257,8 @@ export async function loadChaseProposals(
     }
   }
 
+  const settings = await loadFollowUpSettings(admin);
+
   return raw.map((p) => {
     const clientName = p.client?.name?.trim() ?? "";
     return {
@@ -218,6 +275,8 @@ export async function loadChaseProposals(
         // The address they signed with wins. It is the one they chose.
         clientEmail: p.signer_email?.trim() || p.client?.email?.trim() || null,
         unsubscribedAt: p.client?.followups_unsubscribed_at ?? null,
+        remindersOn: settings.enabled,
+        remindersFrom: settings.appliesFrom,
       },
       // `contact_name` is legacy: records made before the client record
       // became the person still carry the person there.
