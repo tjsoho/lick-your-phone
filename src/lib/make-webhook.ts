@@ -528,6 +528,11 @@ export function buildMakeFollowUpAlertPayload(input: MakeFollowUpAlertInput) {
     due_date: input.dueDate,
     assignee_email: input.repEmail ?? "",
     assignee_name: input.repName,
+    /**
+     * Where the task is sent. The rep when there is one, the shared inbox
+     * when there is not, so Make never has an empty address to send to.
+     */
+    notify_email: input.repEmail?.trim() || FOLLOWUP_FROM_EMAIL,
     outstanding_step: input.outstandingStep,
     stage: input.stage,
     business_name: input.businessName,
