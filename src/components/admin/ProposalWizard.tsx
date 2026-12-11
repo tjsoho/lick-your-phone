@@ -47,6 +47,15 @@ type Client = {
 export type ProposalInitialData = {
   clientId: string;
   venueId: string;
+  /** Who the proposal already belongs to, when editing or versioning one. */
+  salesRepId?: string | null;
+};
+
+/** Somebody on the team a proposal can be assigned to. */
+type SalesRep = {
+  id: string;
+  /** Their name, or their email address where no name is on file. */
+  label: string;
 };
 
 type Props = {
@@ -54,6 +63,10 @@ type Props = {
   mode?: "create" | "edit" | "supersede";
   proposalId?: string;
   initialData?: ProposalInitialData;
+  /** The team, for the Sales Rep dropdown. */
+  salesReps?: SalesRep[];
+  /** Whoever is filling the form in, so the dropdown starts on them. */
+  currentUserId?: string | null;
 };
 
 function slugify(name: string): string {
@@ -116,10 +129,23 @@ export default function ProposalWizard({
   mode = "create",
   proposalId,
   initialData,
+  salesReps = [],
+  currentUserId = null,
 }: Props) {
   const router = useRouter();
   const [step, setStep] = useState(1);
   const [loading, setLoading] = useState(false);
+
+  // WHO LOOKS AFTER THIS PROPOSAL.
+  // "A Sales Rep dropdown when creating a proposal so each proposal is
+  //  assigned to the right person." It starts on whoever the proposal
+  // already belongs to, or on the person filling the form in, and only on
+  // somebody who is actually in the list.
+  const [salesRepId, setSalesRepId] = useState(() => {
+    const preferred = initialData?.salesRepId || currentUserId || "";
+    return salesReps.some((r) => r.id === preferred) ? preferred : "";
+  });
+  const selectedSalesRep = salesReps.find((r) => r.id === salesRepId);
 
   // Client state
   const [selectedClientId, setSelectedClientId] = useState(
@@ -308,6 +334,7 @@ export default function ProposalWizard({
     const payload = {
       client_id: selectedClientId,
       venue_id: selectedVenueId,
+      ...(salesRepId ? { sales_rep_id: salesRepId } : {}),
     };
 
     let result: { data?: { id: string } | null; error: string | null };
@@ -342,7 +369,12 @@ export default function ProposalWizard({
     );
   }
 
-  const canProceed = !!selectedClientId && !!selectedVenueId;
+  // A proposal with nobody looking after it is the thing this field exists
+  // to prevent, so it is required wherever there is a team to choose from.
+  const canProceed =
+    !!selectedClientId &&
+    !!selectedVenueId &&
+    (salesReps.length === 0 || !!salesRepId);
 
   /** An inline "new client" or "new venue" form is on screen, with its own
    *  button to finish it. The wizard's own bar stands down while it is. */
@@ -593,6 +625,32 @@ export default function ProposalWizard({
                     </button>
                   ))}
 
+                {salesReps.length > 0 && (
+                  <div>
+                    <label htmlFor="sales-rep" className={labelClasses}>
+                      Sales Rep
+                    </label>
+                    <SelectShell>
+                      <select
+                        id="sales-rep"
+                        value={salesRepId}
+                        onChange={(e) => setSalesRepId(e.target.value)}
+                        className={selectClasses}
+                      >
+                        <option value="">Choose a sales rep…</option>
+                        {salesReps.map((rep) => (
+                          <option key={rep.id} value={rep.id}>
+                            {rep.label}
+                          </option>
+                        ))}
+                      </select>
+                    </SelectShell>
+                    <p className={hintClasses}>
+                      Who looks after this proposal.
+                    </p>
+                  </div>
+                )}
+
                 <div className="flex items-center gap-4 pt-1">
                   <span className="h-px flex-1 bg-[#F1E8E8]" />
                   <span className="font-body text-[10px] uppercase tracking-[0.22em] text-[#9C8C8C]">
@@ -743,7 +801,12 @@ export default function ProposalWizard({
                   {selectedClient?.email || "—"}
                 </dd>
               </div>
-              <div className="flex items-start gap-4 px-5 py-4">
+              <div
+                className={cn(
+                  "flex items-start gap-4 px-5 py-4",
+                  salesReps.length > 0 && "border-b border-[#F1E8E8]",
+                )}
+              >
                 <dt className="w-24 flex-shrink-0 font-body text-[10px] uppercase tracking-[0.22em] text-[#867474]">
                   Venue
                 </dt>
@@ -751,6 +814,16 @@ export default function ProposalWizard({
                   {selectedVenue?.name ?? "—"}
                 </dd>
               </div>
+              {salesReps.length > 0 && (
+                <div className="flex items-start gap-4 px-5 py-4">
+                  <dt className="w-24 flex-shrink-0 font-body text-[10px] uppercase tracking-[0.22em] text-[#867474]">
+                    Sales Rep
+                  </dt>
+                  <dd className="font-body text-[14px] font-medium text-lyp-black">
+                    {selectedSalesRep?.label ?? "—"}
+                  </dd>
+                </div>
+              )}
             </dl>
           </div>
         )}

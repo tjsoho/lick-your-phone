@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { getClients } from "@/server-actions/clients";
 import { getProposal } from "@/server-actions/proposals";
+import { listSalesReps } from "@/server-actions/team";
 import ProposalWizard from "@/components/admin/ProposalWizard";
 
 export default async function EditProposalPage({
@@ -14,9 +15,10 @@ export default async function EditProposalPage({
   const { mode } = await searchParams;
   const wizardMode = mode === "supersede" ? "supersede" : "edit";
 
-  const [{ data: proposal, error }, clientsRes] = await Promise.all([
+  const [{ data: proposal, error }, clientsRes, repsRes] = await Promise.all([
     getProposal(id),
     getClients(),
+    listSalesReps(),
   ]);
 
   if (error || !proposal) return notFound();
@@ -24,6 +26,7 @@ export default async function EditProposalPage({
   const initialData = {
     clientId: proposal.clients?.id ?? "",
     venueId: proposal.venues?.id ?? "",
+    salesRepId: proposal.sales_rep_id ?? null,
   };
 
   return (
@@ -44,6 +47,8 @@ export default async function EditProposalPage({
         mode={wizardMode}
         proposalId={id}
         initialData={initialData}
+        salesReps={repsRes.data}
+        currentUserId={repsRes.currentUserId}
       />
     </div>
   );

@@ -1,8 +1,12 @@
 import { getClients } from "@/server-actions/clients";
+import { listSalesReps } from "@/server-actions/team";
 import ProposalWizard from "@/components/admin/ProposalWizard";
 
 export default async function NewProposalPage() {
-  const clientsRes = await getClients();
+  const [clientsRes, repsRes] = await Promise.all([
+    getClients(),
+    listSalesReps(),
+  ]);
 
   return (
     <div className="mx-auto max-w-[52rem]">
@@ -17,7 +21,11 @@ export default async function NewProposalPage() {
           New Proposal
         </h1>
       </header>
-      <ProposalWizard clients={clientsRes.data ?? []} />
+      <ProposalWizard
+        clients={clientsRes.data ?? []}
+        salesReps={repsRes.data}
+        currentUserId={repsRes.currentUserId}
+      />
     </div>
   );
 }

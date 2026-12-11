@@ -7,6 +7,7 @@ import { dispatchNotification } from "@/lib/notification-service";
 import { sendProposalEmailToMake } from "@/lib/make-webhook";
 import { logAuditEvent } from "@/lib/audit-service";
 import { getAppUrl } from "@/lib/app-url";
+import { resolveSalesRepId } from "@/server-actions/team";
 
 export async function getProposals() {
   try {
@@ -53,6 +54,8 @@ export async function createProposal(data: {
   client_id: string;
   venue_id?: string;
   notes?: string;
+  /** Who looks after this proposal. Defaults to whoever is creating it. */
+  sales_rep_id?: string;
 }) {
   try {
     const supabase = await createClient();
@@ -79,6 +82,10 @@ export async function createProposal(data: {
         status: "draft",
         token: crypto.randomUUID(),
         created_by: authorId || null,
+        // The person chosen on the form, as long as they are a real member
+        // of the team. Otherwise whoever is signed in.
+        sales_rep_id:
+          (await resolveSalesRepId(data.sales_rep_id)) ?? user?.id ?? null,
       })
       .select()
       .single();
@@ -115,13 +122,23 @@ export async function updateProposal(
     document_hash?: string;
     total_snapshot_cents?: number;
     notes?: string;
+    /** Reassign the proposal to somebody else on the team. */
+    sales_rep_id?: string;
   },
 ) {
   try {
     const supabase = await createClient();
 
     // Extract notes if present, as it goes to internal_notes rather than proposals
-    const { notes, ...proposalData } = data;
+    const { notes, sales_rep_id, ...rest } = data;
+    const proposalData: Record<string, unknown> = { ...rest };
+
+    // Only ever written when it names a real member of the team. A bad id
+    // leaves the proposal with whoever it already belongs to.
+    if (sales_rep_id !== undefined) {
+      const repId = await resolveSalesRepId(sales_rep_id);
+      if (repId) proposalData.sales_rep_id = repId;
+    }
 
     const { data: result, error } = await supabase
       .from("proposals")
@@ -320,6 +337,8 @@ export async function supersedeProposal(
     client_id: string;
     venue_id?: string;
     notes?: string;
+    /** Who looks after the new version. Defaults to whoever had the old one. */
+    sales_rep_id?: string;
   },
 ) {
   try {
@@ -367,7 +386,7 @@ export async function supersedeProposal(
     const { data: previous } = await supabase
       .from("proposals")
       .select(
-        "discount_timer_active, discount_starts_at, discount_expires_at, version",
+        "discount_timer_active, discount_starts_at, discount_expires_at, version, sales_rep_id",
       )
       .eq("id", oldProposalId)
       .single();
@@ -389,6 +408,13 @@ export async function supersedeProposal(
         status: "draft",
         token: crypto.randomUUID(),
         created_by: authorId || null,
+        // A new version stays with the same person unless the form says
+        // otherwise.
+        sales_rep_id:
+          (await resolveSalesRepId(data.sales_rep_id)) ??
+          previous?.sales_rep_id ??
+          user?.id ??
+          null,
         supersedes_id: oldProposalId,
         version,
         discount_timer_active: previous?.discount_timer_active ?? false,

@@ -16,6 +16,11 @@ export const proposals = pgTable('proposals', {
   clientId: uuid('client_id').references(() => clients.id),
   venueId: uuid('venue_id').references(() => venues.id),
   createdBy: uuid('created_by').references(() => users.id),
+  /**
+   * Who looks after this proposal. Chosen from the team when it is created,
+   * and not the same thing as createdBy, which is whoever pressed the button.
+   */
+  salesRepId: uuid('sales_rep_id'),
   status: proposalStatusEnum('status'),
   token: text('token').unique().notNull(),
   discountExpiresAt: timestamp('discount_expires_at', { withTimezone: true }),

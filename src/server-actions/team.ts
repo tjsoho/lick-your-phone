@@ -104,6 +104,66 @@ export async function listTeamMembers(): Promise<{
   }
 }
 
+/** One person a proposal can be assigned to. */
+export interface SalesRep {
+  id: string;
+  /** Their name, or their email address where no name is on file. */
+  label: string;
+  email: string;
+}
+
+/**
+ * WHO A PROPOSAL CAN BE ASSIGNED TO.
+ *
+ * The same people as the Users page, because "can sign in" and "can own a
+ * proposal" are one list and keeping two would let them drift. Also says who
+ * is asking, so the dropdown can start on the person filling the form in.
+ */
+export async function listSalesReps(): Promise<{
+  data: SalesRep[];
+  currentUserId: string | null;
+  error: string | null;
+}> {
+  const actor = await requireUser();
+  if (!actor) return { data: [], currentUserId: null, error: "Not signed in." };
+
+  const { data, error } = await listTeamMembers();
+  return {
+    data: data
+      .map((m) => ({
+        id: m.id,
+        label: m.name?.trim() || m.email,
+        email: m.email,
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label)),
+    currentUserId: actor.id,
+    error,
+  };
+}
+
+/**
+ * Check a chosen sales rep is somebody who can actually sign in.
+ *
+ * The id arrives from a form, so it is not trusted. Returns the id when it
+ * names a real account and null otherwise, and the caller falls back to
+ * whoever is creating the proposal.
+ */
+export async function resolveSalesRepId(
+  candidate: string | null | undefined,
+): Promise<string | null> {
+  if (!candidate) return null;
+  if (!(await requireUser())) return null;
+  if (!/^[0-9a-f-]{36}$/i.test(candidate)) return null;
+  try {
+    const admin = await createAdminClient();
+    const { data, error } = await admin.auth.admin.getUserById(candidate);
+    if (error || !data?.user) return null;
+    return data.user.id;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Add somebody, and hand back the link that lets them set their own password.
  *
