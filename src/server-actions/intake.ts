@@ -4,6 +4,7 @@ import { createClient, createAdminClient } from "@/utils/server";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { onIntakeCompleted } from "@/lib/integrations";
+import { notePortalActivity, syncFollowUp } from "@/lib/followup-store";
 import {
   contactKey,
   intakeContacts,
@@ -202,6 +203,10 @@ export async function saveIntakeResponses(
 
       if (error) throw error;
     }
+
+    // Saving an answer is the client being here, whatever their browser
+    // managed to report. It is what the reminders count from.
+    if (responses.length > 0) await notePortalActivity(proposalId);
 
     return { error: null };
   } catch (error) {
@@ -441,6 +446,12 @@ export async function completeIntake(
     if (!claimed || claimed.length === 0) {
       return { error: INTAKE_LOCKED_MESSAGE, locked: true };
     }
+
+    // Both steps are done, so the chase ends here and now rather than at
+    // the next hourly run. A client who has just pressed Submit should not
+    // get a reminder to fill the form in. Never throws, so a problem with
+    // the reminders cannot turn a finished form into a failed one.
+    await syncFollowUp(proposalId);
 
     // Write audit event
     const { error: auditError } = await supabase.from("audit_events").insert({

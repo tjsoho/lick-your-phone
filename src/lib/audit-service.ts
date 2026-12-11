@@ -17,7 +17,11 @@ export type AuditEvent =
   | "PAYMENT_CAPTURED"
   | "PROPOSAL_VIEWED"
   | "PROPOSAL_SIGNED_OFF"
-  | "BANK_DETAILS_VIEWED";
+  | "BANK_DETAILS_VIEWED"
+  | "FOLLOWUP_SENT"
+  | "FOLLOWUP_STOPPED"
+  | "FOLLOWUP_RESUMED"
+  | "FOLLOWUP_ALERT_RAISED";
 
 interface AuditPayloadMap {
   PROPOSAL_SENT: Client;
@@ -98,6 +102,35 @@ interface AuditPayloadMap {
     proposalId: string;
     viewedBy: string;
     heldBy?: "pinch" | "portal";
+  };
+  /**
+   * THE CHASE EMAILS. Timeline only, all four of them.
+   *
+   * None of these is dispatched and none of them rings the bell: the team
+   * asked for only the big moments there, and a reminder going out is not
+   * one. They are here so the proposal's own history can answer "what did
+   * we send this client, and who stopped it".
+   *
+   * `delivered` is false when Make would not take the email. The chase has
+   * still moved on by then, on purpose, so a failure is shown to a person
+   * rather than sent twice.
+   */
+  FOLLOWUP_SENT: {
+    step: number;
+    stage: string;
+    toEmail: string;
+    subject: string;
+    repName: string;
+    delivered: boolean;
+    error?: string;
+  };
+  /** `stoppedBy` is a name where a person did it, and absent otherwise. */
+  FOLLOWUP_STOPPED: { reason: string; stoppedBy?: string };
+  FOLLOWUP_RESUMED: { resumedBy: string; previousReason: string };
+  FOLLOWUP_ALERT_RAISED: {
+    taskTitle: string;
+    dueDate: string;
+    assignee: string;
   };
 }
 

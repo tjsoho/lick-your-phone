@@ -25,11 +25,18 @@ import {
   DollarSign,
   Activity,
   Landmark,
+  Mail,
+  PauseCircle,
+  PhoneCall,
+  PlayCircle,
 } from "lucide-react";
 import ProposalInternalNotes from "@/components/admin/ProposalInternalNotes";
 import ProposalDeckOverview from "@/components/admin/ProposalDeckOverview";
 import PaymentMethodCard from "@/components/admin/PaymentMethodCard";
 import ReadingReport from "@/components/admin/ReadingReport";
+import FollowUpsCard from "@/components/admin/FollowUpsCard";
+import { loadFollowUpView } from "@/lib/followup-view";
+import { STOP_REASON_LABELS, type StopReason } from "@/lib/followups";
 import ProposalDiscountTimer from "@/components/admin/ProposalDiscountTimer";
 import SendProposalButton from "@/components/admin/SendProposalButton";
 import ProposalPortalLink from "@/components/admin/ProposalPortalLink";
@@ -165,6 +172,40 @@ const eventDetails: Record<
     getDescription: (meta) =>
       `Payment of ${meta?.amount ? formatCents(meta.amount) : "—"} failed.`,
   },
+  // The chase emails. Without these four the timeline would fall back to
+  // printing the raw record, which is no way to read "Email 2 went to Jane".
+  FOLLOWUP_SENT: {
+    title: "Follow-up Email",
+    color: "border-[#E2E8F1] bg-[#EDF1F7] text-[#5B7394]",
+    icon: Mail,
+    getDescription: (meta) =>
+      meta?.delivered === false
+        ? `Email ${meta?.step ?? ""} to ${meta?.toEmail || "the client"} did not get through. It will not be sent again on its own.`
+        : `Email ${meta?.step ?? ""} of 3 sent to ${meta?.toEmail || "the client"}, signed by ${meta?.repName || "the team"}.`,
+  },
+  FOLLOWUP_STOPPED: {
+    title: "Follow-ups Stopped",
+    color: "border-[#EFE6E6] bg-[#F7F1F1] text-[#6B5A5A]",
+    icon: PauseCircle,
+    getDescription: (meta) =>
+      `${STOP_REASON_LABELS[meta?.reason as StopReason] ?? "Stopped"}${
+        meta?.stoppedBy ? `, by ${meta.stoppedBy}` : ""
+      }.`,
+  },
+  FOLLOWUP_RESUMED: {
+    title: "Follow-ups Resumed",
+    color: "border-[#DCE9E1] bg-[#E9F2EC] text-[#4A7A5C]",
+    icon: PlayCircle,
+    getDescription: (meta) =>
+      `Started again by ${meta?.resumedBy || "the team"}.`,
+  },
+  FOLLOWUP_ALERT_RAISED: {
+    title: "Call Task Raised",
+    color: "border-[#F0E4C9] bg-[#FBF3E3] text-[#9A7B2E]",
+    icon: PhoneCall,
+    getDescription: (meta) =>
+      `All three emails have gone. ${meta?.assignee || "The rep"} has a task to call, due ${meta?.dueDate || "the next working day"}.`,
+  },
 };
 
 export default async function ProposalDetailPage({
@@ -225,6 +266,14 @@ export default async function ProposalDetailPage({
     .filter((p) => p.overrideVisible ?? p.globalVisible)
     .map((p) => p.title ?? "Untitled");
   const { data: review } = await getProposalReview(id);
+
+  // The chase emails for this proposal, already turned into sentences. A
+  // failure here costs the card, never the page: the rest of the workspace
+  // is how the team does its job and must not go down with it.
+  const followUps = await loadFollowUpView(id).catch((err) => {
+    console.error("[followups] the card could not be loaded:", err);
+    return null;
+  });
 
   // Versions started at 1 and only legacy rows are missing a number.
   const version = Number(proposal.version) || 1;
@@ -695,6 +744,23 @@ export default async function ProposalDetailPage({
           pageSeconds={(proposal.page_seconds ?? {}) as Record<string, number>}
           pageTitles={deckTitles}
         />
+      </Section>
+
+      {/* ─────────────── Follow-ups ───────────────
+
+          Beside the reading report on purpose. That says how far a quiet
+          client got, and this says what is being done about it. Like the
+          report it sits outside the signed-only branch, because the client
+          being chased is usually the one who has not signed. */}
+      <Section title="Follow-ups" delay="230ms">
+        {followUps ? (
+          <FollowUpsCard proposalId={id} view={followUps} />
+        ) : (
+          <p className="font-body text-[13px] leading-relaxed text-[#6B5A5A]">
+            The follow-ups for this proposal could not be loaded. Reload the
+            page to try again.
+          </p>
+        )}
       </Section>
 
       {/* ─────────────── Post-Signature Review ─────────────── */}

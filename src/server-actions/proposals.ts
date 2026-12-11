@@ -8,6 +8,7 @@ import { sendProposalEmailToMake } from "@/lib/make-webhook";
 import { logAuditEvent } from "@/lib/audit-service";
 import { getAppUrl } from "@/lib/app-url";
 import { resolveSalesRepId } from "@/server-actions/team";
+import { syncFollowUp } from "@/lib/followup-store";
 
 export async function getProposals() {
   try {
@@ -270,6 +271,13 @@ export const sendProposal = async (proposalId: string) => {
       if (updateErr) throw updateErr;
     }
 
+    // The chase emails count from this moment. Stamps when the link first
+    // went out and opens the follow-up row, or, on a resend, gives the
+    // client two clear business days before the first reminder. It cannot
+    // fail the send: anything that goes wrong in there is logged and the
+    // hourly job picks the proposal up instead.
+    await syncFollowUp(proposalId, { linkSent: true });
+
     // Kept alongside it, so anything still listening on the old path carries
     // on working. Neither of these can fail the send.
     await Promise.allSettled([
@@ -364,6 +372,11 @@ export async function supersedeProposal(
       .eq("id", oldProposalId);
 
     if (updateError) throw updateError;
+
+    // A replaced proposal must not go on being chased. The hourly job would
+    // stop it too, but not before it might have sent one more reminder for
+    // a deal the client has been told is out of date. Never throws.
+    await syncFollowUp(oldProposalId);
 
     // Cancel pending payment schedules for the old proposal
     const { data: oldPayments } = await supabase

@@ -367,3 +367,188 @@ export async function sendProposalEmailToMake(input: MakeProposalInput) {
 
   console.log(`[make] proposal ${input.proposalId} link emailed`);
 }
+
+/**
+ * THE CHASE EMAILS, AND THE TASK THAT FOLLOWS THE THIRD.
+ *
+ * Two webhooks. The first hands Make a finished email for a client who has
+ * stopped part way: the subject and the HTML are rendered here, from the
+ * templates the agency edits, so Make has nothing to decide and nothing to
+ * look up. The second tells the team after Email 3, so Make can raise the
+ * ClickUp task for the rep to call.
+ *
+ * Neither throws. Both report whether Make took it, because the cron writes
+ * that answer onto the proposal: a chase that failed has to be visible to a
+ * person, since it is never sent a second time on its own.
+ */
+
+/**
+ * WHERE A CHASE COMES FROM, AND WHERE A REPLY GOES.
+ *
+ * The email is signed by the sales rep, but it is sent from the shared
+ * inbox and replies land there too. Only the name on it is the rep's. One
+ * constant, so the address cannot be right in one payload and wrong in the
+ * other.
+ */
+export const FOLLOWUP_FROM_EMAIL =
+  process.env.FOLLOWUP_FROM_EMAIL?.trim() || "info@lickyourphone.com";
+
+const followUpWebhookUrl = () => process.env.MAKE_FOLLOWUP_WEBHOOK_URL?.trim() || "";
+const followUpAlertWebhookUrl = () =>
+  process.env.MAKE_FOLLOWUP_ALERT_WEBHOOK_URL?.trim() || "";
+
+/**
+ * Whether each webhook has somewhere to go.
+ *
+ * The cron asks this before it does anything. With either one missing it
+ * must not claim or advance a single row: a chase marked as sent that never
+ * left would be skipped for good.
+ */
+export function followUpWebhooksConfigured(): { email: boolean; alert: boolean } {
+  return {
+    email: Boolean(followUpWebhookUrl()),
+    alert: Boolean(followUpAlertWebhookUrl()),
+  };
+}
+
+export type MakeSendResult = { ok: true } | { ok: false; error: string };
+
+export interface MakeFollowUpInput {
+  proposalId: string;
+  step: 1 | 2 | 3;
+  stage: "unsigned" | "awaiting_onboarding";
+  templateKey: string;
+  businessName: string;
+  /** The person, not the business. */
+  contactName: string;
+  clientEmail: string;
+  /** Whose name is on it. Their own address is passed along for reference only. */
+  repName: string;
+  repEmail: string | null;
+  subject: string;
+  html: string;
+  portalUrl: string;
+  unsubscribeUrl: string;
+  sentAt: string;
+}
+
+export function buildMakeFollowUpPayload(input: MakeFollowUpInput) {
+  const { first, last } = splitName(input.contactName);
+  return {
+    record_id: input.proposalId,
+    /** The same for a repeat of the same email, so Make can refuse a double. */
+    idempotency_key: `${input.proposalId}:${input.stage}:${input.step}`,
+    kind: "followup",
+    template_key: input.templateKey,
+    step: input.step,
+    stage: input.stage,
+    business_name: input.businessName,
+    contact: { first_name: first, last_name: last, email: input.clientEmail },
+    rep: { name: input.repName, email: input.repEmail ?? "" },
+    /** The display name is the rep's. The address is the shared inbox. */
+    from_name: input.repName,
+    from_email: FOLLOWUP_FROM_EMAIL,
+    reply_to: FOLLOWUP_FROM_EMAIL,
+    subject: input.subject,
+    html: input.html,
+    portal_url: input.portalUrl,
+    unsubscribe_url: input.unsubscribeUrl,
+    sent_at: input.sentAt,
+  };
+}
+
+async function postToMake(
+  url: string,
+  payload: unknown,
+  label: string,
+): Promise<MakeSendResult> {
+  try {
+    const res = await axios.post(url, payload, {
+      headers: { "Content-Type": "application/json" },
+      timeout: 15000,
+      validateStatus: () => true,
+    });
+    if (res.status < 200 || res.status >= 300) {
+      console.error(`[make] ${label} refused (${res.status})`);
+      return { ok: false, error: `The email service refused it (${res.status}).` };
+    }
+    console.log(`[make] ${label} sent`);
+    return { ok: true };
+  } catch (err) {
+    console.error(`[make] ${label} failed:`, err);
+    return { ok: false, error: "The email service could not be reached." };
+  }
+}
+
+export async function sendFollowUpToMake(
+  input: MakeFollowUpInput,
+): Promise<MakeSendResult> {
+  const url = followUpWebhookUrl();
+  if (!url) return { ok: false, error: "The follow-up email is not configured." };
+  if (!input.clientEmail) {
+    return { ok: false, error: "This client has no email address on file." };
+  }
+  return postToMake(
+    url,
+    buildMakeFollowUpPayload(input),
+    `follow-up ${input.step} for ${input.proposalId}`,
+  );
+}
+
+export interface MakeFollowUpAlertInput {
+  proposalId: string;
+  stage: "unsigned" | "awaiting_onboarding";
+  /** Written by the app, so the wording lives with the rest of the copy. */
+  taskTitle: string;
+  /** A Sydney date, YYYY-MM-DD. */
+  dueDate: string;
+  outstandingStep: string;
+  businessName: string;
+  contactName: string;
+  clientEmail: string;
+  repName: string;
+  /** Who the task is for. Empty when nobody with a name could be found. */
+  repEmail: string | null;
+  firstViewedAt: string | null;
+  lastViewedAt: string | null;
+  /** How far they read, for whoever makes the call. */
+  furthestSlideTitle: string | null;
+  proposalUrl: string;
+  portalUrl: string;
+  slackText: string;
+}
+
+export function buildMakeFollowUpAlertPayload(input: MakeFollowUpAlertInput) {
+  const { first, last } = splitName(input.contactName);
+  return {
+    record_id: input.proposalId,
+    idempotency_key: `${input.proposalId}:${input.stage}:alert`,
+    kind: "internal_alert",
+    task_title: input.taskTitle,
+    due_date: input.dueDate,
+    assignee_email: input.repEmail ?? "",
+    assignee_name: input.repName,
+    outstanding_step: input.outstandingStep,
+    stage: input.stage,
+    business_name: input.businessName,
+    contact: { first_name: first, last_name: last, email: input.clientEmail },
+    first_viewed_at: input.firstViewedAt ?? "",
+    last_viewed_at: input.lastViewedAt ?? "",
+    furthest_slide_title: input.furthestSlideTitle ?? "",
+    proposal_url: input.proposalUrl,
+    portal_url: input.portalUrl,
+    slack_text: input.slackText,
+  };
+}
+
+export async function sendFollowUpAlertToMake(
+  input: MakeFollowUpAlertInput,
+): Promise<MakeSendResult> {
+  const url = followUpAlertWebhookUrl();
+  if (!url) return { ok: false, error: "The follow-up alert is not configured." };
+  return postToMake(
+    url,
+    buildMakeFollowUpAlertPayload(input),
+    `follow-up alert for ${input.proposalId}`,
+  );
+}

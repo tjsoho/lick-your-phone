@@ -20,6 +20,7 @@ import crypto from "crypto";
 import { dispatchNotification } from "@/lib/notification-service";
 import { logAuditEvent } from "@/lib/audit-service";
 import { getAppUrl } from "@/lib/app-url";
+import { notePortalActivity } from "@/lib/followup-store";
 
 /* ------------------------------------------------------------------ */
 /*  Types                                                             */
@@ -137,6 +138,9 @@ export async function capturePaymentDetails(
     if (paymentErr || !payment) {
       throw new Error(paymentErr?.message || "Failed to create payment record");
     }
+
+    // The reminders count from the client's last activity. This is some.
+    await notePortalActivity(proposalId);
 
     // 5. Schedule payments based on line items
     const lineItems = (proposal.proposal_line_items ||
@@ -472,6 +476,9 @@ export async function captureBankDetails(
     if (paymentErr || !payment) {
       throw new Error(paymentErr?.message || "Failed to store bank details");
     }
+
+    // The reminders count from the client's last activity. This is some.
+    await notePortalActivity(proposalId);
 
     const venue = proposal.venues as unknown as {
       name: string;

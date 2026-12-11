@@ -6,6 +6,7 @@ import { after } from "next/server";
 import crypto from "crypto";
 import { generateContractPdf, type PdfLineItem } from "@/lib/pdf";
 import { onProposalSigned } from "@/lib/integrations";
+import { syncFollowUp } from "@/lib/followup-store";
 import {
   getAgreementSettings,
   getTermsClauses,
@@ -394,6 +395,16 @@ export async function signProposal(input: SignProposalInput) {
         documentUrl: winner?.file_url ?? fileUrl,
       };
     }
+
+    // 10. Tell the chase they have signed, before anything else can run.
+    //
+    // A reminder to sign, arriving after the signature, is the one mistake
+    // this feature must not make. So the follow-up row is moved on here, at
+    // the source, rather than left for the hourly job to notice: it starts
+    // again at Email 1 with the onboarding form as what is outstanding.
+    // Awaited, so it has happened by the time the client sees "signed". It
+    // never throws, so it cannot undo a signature that has already counted.
+    await syncFollowUp(input.proposalId);
 
     // 11. Fire integrations (non-blocking — failures don't affect the client)
     const clientSlug = (clientObj?.name ?? "client")

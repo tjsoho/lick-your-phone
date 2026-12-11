@@ -3,6 +3,10 @@
     {
       "path": "/api/cron/offer-ending",
       "schedule": "0 8 * * *"
+    },
+    {
+      "path": "/api/cron/followups",
+      "schedule": "30 * * * *"
     }
   ]
 }
