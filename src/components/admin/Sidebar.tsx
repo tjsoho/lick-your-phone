@@ -14,6 +14,7 @@ import {
   Settings,
   Mail,
   UserPlus,
+  UserCheck,
   LogOut,
   Menu,
   X,
@@ -29,6 +30,8 @@ const navItems = [
   { label: "Dashboard", icon: LayoutDashboard, href: "/admin" },
   { label: "Proposals", icon: FileText, href: "/admin/proposals" },
   { label: "Clients", icon: Users, href: "/admin/clients" },
+  // Who looks after which proposals. Next to the deals it is about.
+  { label: "Sales Reps", icon: UserCheck, href: "/admin/sales-reps" },
   { label: "Services", icon: Package, href: "/admin/services" },
   { label: "Content Pages", icon: BookOpen, href: "/admin/pages" },
   {

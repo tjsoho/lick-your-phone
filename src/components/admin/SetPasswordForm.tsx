@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { AlertCircle, ArrowRight, Check, Eye, EyeOff, Loader2 } from "lucide-react";
 import { createClient } from "@/utils/client";
+import { finishPasswordChange } from "@/server-actions/sales-reps";
 
 const EASE = "ease-brand";
 
@@ -23,6 +24,8 @@ export default function SetPasswordForm() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  /** True when they came in on a temporary password and are already signed in. */
+  const [forced, setForced] = useState(false);
 
   /**
    * TURN WHATEVER THE LINK CARRIED INTO A SESSION.
@@ -124,12 +127,18 @@ export default function SetPasswordForm() {
     setSaving(true);
     const supabase = createClient();
     const { error: updateErr } = await supabase.auth.updateUser({ password });
-    setSaving(false);
 
     if (updateErr) {
+      setSaving(false);
       setError(updateErr.message);
       return;
     }
+
+    // Lifts the temporary-password mark, if there was one, so the dashboard
+    // stops sending them back here.
+    const { forced: wasForced } = await finishPasswordChange();
+    setForced(wasForced);
+    setSaving(false);
     setDone(true);
   }
 
@@ -141,13 +150,15 @@ export default function SetPasswordForm() {
           Password set
         </h1>
         <p className="mt-2 font-body text-[13px] leading-relaxed text-[#3F6B4E]">
-          You can sign in with it now.
+          {forced
+            ? "Use it from now on. The temporary one no longer works."
+            : "You can sign in with it now."}
         </p>
         <a
-          href="/admin/login"
+          href={forced ? "/admin" : "/admin/login"}
           className={`mt-5 inline-flex items-center gap-2.5 rounded-full bg-[#2F5A3E] px-6 py-3 font-body text-[13px] font-semibold text-lyp-white transition-all duration-500 ${EASE} hover:bg-[#25492F] active:scale-[0.985]`}
         >
-          Go to sign in
+          {forced ? "Open the dashboard" : "Go to sign in"}
           <ArrowRight strokeWidth={1.75} className="h-4 w-4" />
         </a>
       </div>

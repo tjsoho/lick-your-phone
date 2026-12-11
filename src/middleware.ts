@@ -46,6 +46,16 @@ export async function middleware(request: NextRequest) {
             return NextResponse.redirect(new URL("/admin/login", request.url));
         }
 
+        // Somebody on a temporary password goes nowhere until they have
+        // chosen their own. The mark lives in `app_metadata`, which only the
+        // server can write, and `getUser` reads it fresh from the auth server
+        // rather than from a token that could be an hour stale.
+        if (user.app_metadata?.must_change_password === true) {
+            return NextResponse.redirect(
+                new URL("/admin/set-password", request.url),
+            );
+        }
+
         // The session is verified here on every admin request, so the layout
         // can read the email off this header instead of making a second
         // round trip to the auth server on every navigation.
