@@ -38,8 +38,8 @@ export async function GET(
     .from("proposals")
     .select(
       `id,
-       client:clients!client_id ( name ),
-       venue:venues!venue_id ( name )`,
+       client:clients!client_id ( name, logo_url ),
+       venue:venues!venue_id ( name, logo_url )`,
     )
     .eq("token", token)
     .single();
@@ -65,12 +65,15 @@ export async function GET(
       );
     }
 
-    const client = proposal.client as unknown as { name: string } | null;
-    const venue = proposal.venue as unknown as { name: string } | null;
+    type Party = { name: string; logo_url: string | null } | null;
+    const client = proposal.client as unknown as Party;
+    const venue = proposal.venue as unknown as Party;
     const pdf = await generateNoAgreementPdf({
       venueName: venue?.name ?? null,
       clientName: client?.name ?? null,
       generatedAt: new Date().toISOString(),
+      // The same choice the contract makes: the venue's logo, else the client's.
+      clientLogoUrl: venue?.logo_url ?? client?.logo_url ?? null,
     });
 
     return new NextResponse(new Uint8Array(pdf), {

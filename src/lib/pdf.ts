@@ -1364,6 +1364,8 @@ export interface PdfNoAgreementInput {
   clientName?: string | null;
   /** ISO timestamp of the download itself. */
   generatedAt: string;
+  /** The venue's own logo, falling back to the client's. Drawn beside ours. */
+  clientLogoUrl?: string | null;
 }
 
 /**
@@ -1378,6 +1380,11 @@ export interface PdfNoAgreementInput {
  *
  * This is the file it gets instead. It says plainly that no copy is held,
  * so nobody opens it expecting a contract and finds a blank.
+ *
+ * It carries the same two marks as the contract it stands in for, ours on the
+ * left and the client's opposite, so it reads as a LickYourPhone document and
+ * not as a stray page. A mark that cannot be read is left off, exactly as on
+ * the contract, and the wordmark underneath does the job on its own.
  */
 export async function generateNoAgreementPdf(
   input: PdfNoAgreementInput,
@@ -1389,6 +1396,11 @@ export async function generateNoAgreementPdf(
     )
     .join(", ");
 
+  const [brandMark, clientMark] = await Promise.all([
+    resolveSignatureImage(BRAND_MARK_URL),
+    resolveSignatureImage(input.clientLogoUrl),
+  ]);
+
   const doc = React.createElement(
     Document,
     null,
@@ -1396,6 +1408,24 @@ export async function generateNoAgreementPdf(
       Page,
       { size: "A4" as const, style: s.page },
       React.createElement(View, { style: s.headerBar }),
+      brandMark || clientMark
+        ? React.createElement(
+            View,
+            { style: s.markRow },
+            brandMark
+              ? React.createElement(Image, {
+                  style: s.brandMarkImage,
+                  src: { data: brandMark.data, format: brandMark.format },
+                })
+              : React.createElement(View, {}),
+            clientMark
+              ? React.createElement(Image, {
+                  style: s.clientMarkImage,
+                  src: { data: clientMark.data, format: clientMark.format },
+                })
+              : null,
+          )
+        : null,
       React.createElement(Text, { style: s.brandName }, "LickYourPhone Media"),
       React.createElement(
         Text,

@@ -106,6 +106,49 @@ async function main() {
     assert.equal(pdf.subarray(0, 5).toString("latin1"), "%PDF-");
   });
 
+  // An embedded picture shows up in the file as an image object. Counting
+  // them is how the contract's own logos were checked, so the same here.
+  const imageCount = (pdf: Buffer) =>
+    (pdf.toString("latin1").match(/\/Subtype\s*\/Image/g) ?? []).length;
+
+  await test("the page carries the LickYourPhone logo", async () => {
+    const pdf = await generateNoAgreementPdf({
+      venueName: "ZZ TEST IGNORE Venue",
+      clientName: "ZZ Test Ignore",
+      generatedAt: "2026-12-12T00:00:00.000Z",
+    });
+    assert.ok(imageCount(pdf) >= 1, "no image in the document");
+  });
+
+  await test("a client logo is drawn beside ours when there is one", async () => {
+    // A 2x2 red PNG, so the test does not lean on anybody's stored file.
+    const dot =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGPYpKYGRAwQCgAeBgP5zL6ZfwAAAABJRU5ErkJggg==";
+    const withLogo = await generateNoAgreementPdf({
+      venueName: "ZZ TEST IGNORE Venue",
+      generatedAt: "2026-12-12T00:00:00.000Z",
+      clientLogoUrl: dot,
+    });
+    const without = await generateNoAgreementPdf({
+      venueName: "ZZ TEST IGNORE Venue",
+      generatedAt: "2026-12-12T00:00:00.000Z",
+    });
+    assert.ok(
+      imageCount(withLogo) > imageCount(without),
+      `with ${imageCount(withLogo)}, without ${imageCount(without)}`,
+    );
+  });
+
+  await test("a client logo that cannot be read does not break the page", async () => {
+    const pdf = await generateNoAgreementPdf({
+      venueName: "ZZ TEST IGNORE Venue",
+      generatedAt: "2026-12-12T00:00:00.000Z",
+      clientLogoUrl: "https://files.example/not-a-real-logo.png",
+    });
+    assert.equal(pdf.subarray(0, 5).toString("latin1"), "%PDF-");
+    assert.ok(imageCount(pdf) >= 1, "our own logo went missing too");
+  });
+
   console.log(`\n${passed} passed, ${failed} failed\n`);
   if (failed > 0) process.exit(1);
 }
