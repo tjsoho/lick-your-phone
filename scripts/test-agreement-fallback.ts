@@ -13,7 +13,7 @@ import {
   agreementUrlForMake,
   buildMakeOnboardingPayload,
 } from "@/lib/make-webhook";
-import { generateNoAgreementPdf } from "@/lib/pdf";
+import { generateIntakePdf, generateNoAgreementPdf } from "@/lib/pdf";
 
 let passed = 0;
 let failed = 0;
@@ -147,6 +147,64 @@ async function main() {
     });
     assert.equal(pdf.subarray(0, 5).toString("latin1"), "%PDF-");
     assert.ok(imageCount(pdf) >= 1, "our own logo went missing too");
+  });
+
+  // The client's onboarding answers go out beside the agreement, so they
+  // carry the same marks.
+  const answers = {
+    venueName: "ZZ TEST IGNORE Venue",
+    clientName: "ZZ Test Ignore",
+    generatedAt: "2026-12-12T00:00:00.000Z",
+    pages: [
+      {
+        title: "About Your Restaurant",
+        sections: [
+          {
+            heading: null,
+            questions: [
+              {
+                label: "Restaurant Name",
+                answer: { kind: "text" as const, text: "ZZ TEST IGNORE Venue" },
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+  const DOT =
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGPYpKYGRAwQCgAeBgP5zL6ZfwAAAABJRU5ErkJggg==";
+
+  await test("the onboarding answers carry the LickYourPhone logo", async () => {
+    const pdf = await generateIntakePdf(answers);
+    assert.equal(pdf.subarray(0, 5).toString("latin1"), "%PDF-");
+    assert.ok(imageCount(pdf) >= 1, "no image in the document");
+  });
+
+  await test("the onboarding answers carry the client's logo too", async () => {
+    const withLogo = await generateIntakePdf({ ...answers, clientLogoUrl: DOT });
+    const without = await generateIntakePdf(answers);
+    assert.ok(
+      imageCount(withLogo) > imageCount(without),
+      `with ${imageCount(withLogo)}, without ${imageCount(without)}`,
+    );
+  });
+
+  await test("an unreadable client logo does not break the answers", async () => {
+    const pdf = await generateIntakePdf({
+      ...answers,
+      clientLogoUrl: "https://files.example/not-a-real-logo.png",
+    });
+    assert.equal(pdf.subarray(0, 5).toString("latin1"), "%PDF-");
+    assert.ok(imageCount(pdf) >= 1, "our own logo went missing too");
+  });
+
+  await test("the answers still render with no answers and no names", async () => {
+    const pdf = await generateIntakePdf({
+      pages: [],
+      generatedAt: "2026-12-12T00:00:00.000Z",
+    });
+    assert.equal(pdf.subarray(0, 5).toString("latin1"), "%PDF-");
   });
 
   console.log(`\n${passed} passed, ${failed} failed\n`);

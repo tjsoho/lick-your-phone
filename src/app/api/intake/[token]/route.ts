@@ -249,8 +249,8 @@ export async function GET(
     .from("proposals")
     .select(
       `id, status,
-       client:clients!client_id ( name ),
-       venue:venues!venue_id ( name )`,
+       client:clients!client_id ( name, logo_url ),
+       venue:venues!venue_id ( name, logo_url )`,
     )
     .eq("token", token)
     .single();
@@ -379,8 +379,14 @@ export async function GET(
     });
   }
 
-  const client = proposal.client as unknown as { name: string } | null;
-  const venue = proposal.venue as unknown as { name: string } | null;
+  const client = proposal.client as unknown as {
+    name: string;
+    logo_url: string | null;
+  } | null;
+  const venue = proposal.venue as unknown as {
+    name: string;
+    logo_url: string | null;
+  } | null;
 
   // The last answer saved is when the form was handed in.
   const submittedAt = (responses ?? [])
@@ -395,6 +401,9 @@ export async function GET(
     clientName: client?.name ?? null,
     generatedAt: new Date().toISOString(),
     submittedAt: submittedAt ?? null,
+    // The venue's logo when it has one, else the client's: the same choice
+    // the signed contract makes.
+    clientLogoUrl: venue?.logo_url ?? client?.logo_url ?? null,
   });
 
   return new NextResponse(new Uint8Array(pdf), {

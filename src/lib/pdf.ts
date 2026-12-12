@@ -1175,6 +1175,8 @@ export interface PdfIntakeInput {
   generatedAt: string;
   /** ISO timestamp of the last answer saved, when one is known. */
   submittedAt?: string | null;
+  /** The client's own logo, drawn opposite ours. Left off when there is none. */
+  clientLogoUrl?: string | null;
 }
 
 /**
@@ -1189,7 +1191,15 @@ export interface PdfIntakeInput {
 export async function generateIntakePdf(
   input: PdfIntakeInput,
 ): Promise<Buffer> {
-  const buffer = await renderToBuffer(createIntakeDocument(input));
+  // The same two marks as the contract, fetched before the page is laid out.
+  // One that cannot be read is left off and the document still renders.
+  const [brandMark, clientMark] = await Promise.all([
+    resolveSignatureImage(BRAND_MARK_URL),
+    resolveSignatureImage(input.clientLogoUrl),
+  ]);
+  const buffer = await renderToBuffer(
+    createIntakeDocument(input, brandMark, clientMark),
+  );
   return Buffer.from(buffer);
 }
 
@@ -1263,7 +1273,11 @@ function renderIntakeAnswer(answer: PdfIntakeAnswer, key: string) {
   }
 }
 
-function createIntakeDocument(input: PdfIntakeInput) {
+function createIntakeDocument(
+  input: PdfIntakeInput,
+  brandMark: SignatureImage | null,
+  clientMark: SignatureImage | null,
+) {
   const dateStr = formatDate(input.generatedAt);
   const submittedStr = input.submittedAt ? formatDate(input.submittedAt) : null;
 
@@ -1283,6 +1297,24 @@ function createIntakeDocument(input: PdfIntakeInput) {
       { size: "A4" as const, style: s.page },
 
       React.createElement(View, { style: s.headerBar }),
+      brandMark || clientMark
+        ? React.createElement(
+            View,
+            { style: s.markRow },
+            brandMark
+              ? React.createElement(Image, {
+                  style: s.brandMarkImage,
+                  src: { data: brandMark.data, format: brandMark.format },
+                })
+              : React.createElement(View, {}),
+            clientMark
+              ? React.createElement(Image, {
+                  style: s.clientMarkImage,
+                  src: { data: clientMark.data, format: clientMark.format },
+                })
+              : null,
+          )
+        : null,
       React.createElement(Text, { style: s.brandName }, "LickYourPhone Media"),
       React.createElement(
         Text,
