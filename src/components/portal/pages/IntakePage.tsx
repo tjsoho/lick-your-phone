@@ -283,7 +283,20 @@ function resumeAtPage(
     if (unfinished) return pageNumber;
   }
 
-  return pageNumbers[pageNumbers.length - 1];
+  // Every step is satisfied, so they land on the last one. The last one they
+  // can actually see: a final page whose questions are all conditioned away
+  // for this client has nothing on it, and opening there showed a blank
+  // screen with no way forward or back.
+  const withContent = pageNumbers.filter((pageNumber) =>
+    questions.some(
+      (q) =>
+        q.page_number === pageNumber &&
+        questionIsVisible(q, responses, signedServiceIds),
+    ),
+  );
+  return (
+    withContent[withContent.length - 1] ?? pageNumbers[pageNumbers.length - 1]
+  );
 }
 
 export default function IntakePage({
@@ -891,7 +904,9 @@ export default function IntakePage({
 
   // Skip empty pages automatically on first render
   if (!hasVisibleContent && allPageNumbers.length > 0) {
-    const next = findNextPage(1);
+    // Forwards first, then back: an empty page at the very end has nothing
+    // after it, and stopping there left the client on a blank screen.
+    const next = findNextPage(1) ?? findNextPage(-1);
     if (next !== null) {
       // Use a timeout to avoid state update during render
       setTimeout(() => setCurrentIntakePage(next), 0);

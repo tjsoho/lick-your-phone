@@ -184,6 +184,27 @@ export async function sendContractToMake(input: MakeContractInput) {
  * record id, holding the Drive folder and the ClickUp task ids. Make reads
  * those back rather than having them passed around again.
  */
+/**
+ * THE AGREEMENT, AS AN ADDRESS MAKE CAN ALWAYS FETCH.
+ *
+ * Both onboarding scenarios fetch this as a file before they do anything
+ * else. A proposal marked signed by hand has no contract file, and the
+ * address used to go out empty, which stopped the run at its first step.
+ *
+ * Where a contract is on file, this is that file. Where there is none, it is
+ * the portal's own address for the agreement with `allow_empty`, which
+ * answers with one page saying no copy is held. Never empty.
+ */
+export function agreementUrlForMake(
+  appUrl: string,
+  proposalToken: string,
+  agreementFileUrl?: string | null,
+): string {
+  const file = agreementFileUrl?.trim();
+  if (file) return file;
+  return `${appUrl.replace(/\/+$/, "")}/api/contract/by-token/${proposalToken}?allow_empty=1`;
+}
+
 const MAKE_ONBOARDING_WEBHOOK_URL = process.env.MAKE_ONBOARDING_WEBHOOK_URL;
 
 export interface MakeOnboardingInput {

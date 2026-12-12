@@ -1354,3 +1354,73 @@ function createIntakeDocument(input: PdfIntakeInput) {
     ),
   );
 }
+
+/* ------------------------------------------------------------------ */
+/*  No signed agreement on file                                       */
+/* ------------------------------------------------------------------ */
+
+export interface PdfNoAgreementInput {
+  venueName?: string | null;
+  clientName?: string | null;
+  /** ISO timestamp of the download itself. */
+  generatedAt: string;
+}
+
+/**
+ * ONE PAGE THAT SAYS THERE IS NO SIGNED AGREEMENT TO GIVE.
+ *
+ * A proposal can be marked signed by hand, for a client who signed on paper
+ * or before the portal existed. Nothing was signed here, so there is no
+ * contract file. The automation fetches the agreement as a file before it
+ * sends the client anything, and with nothing to fetch it stopped dead: the
+ * client got no "what happens next" email and sales was never told a form
+ * was waiting.
+ *
+ * This is the file it gets instead. It says plainly that no copy is held,
+ * so nobody opens it expecting a contract and finds a blank.
+ */
+export async function generateNoAgreementPdf(
+  input: PdfNoAgreementInput,
+): Promise<Buffer> {
+  const dateStr = formatDate(input.generatedAt);
+  const forName = [input.venueName, input.clientName]
+    .filter(
+      (part, i, parts): part is string => !!part && parts.indexOf(part) === i,
+    )
+    .join(", ");
+
+  const doc = React.createElement(
+    Document,
+    null,
+    React.createElement(
+      Page,
+      { size: "A4" as const, style: s.page },
+      React.createElement(View, { style: s.headerBar }),
+      React.createElement(Text, { style: s.brandName }, "LickYourPhone Media"),
+      React.createElement(
+        Text,
+        { style: s.subtitle },
+        forName ? `Signed Agreement: ${forName}` : "Signed Agreement",
+      ),
+      React.createElement(
+        Text,
+        { style: intakeStyles.intro },
+        `Downloaded ${dateStr}.`,
+      ),
+      React.createElement(Text, { style: s.sectionTitle }, "No copy on file"),
+      React.createElement(
+        Text,
+        { style: intakeStyles.answerText },
+        "No signed agreement is saved in the LickYourPhone portal for this proposal, so there is no copy to give here.",
+      ),
+      React.createElement(
+        Text,
+        { style: intakeStyles.answerText },
+        "For a copy of the agreement, contact info@lickyourphone.com.",
+      ),
+    ),
+  );
+
+  const buffer = await renderToBuffer(doc);
+  return Buffer.from(buffer);
+}

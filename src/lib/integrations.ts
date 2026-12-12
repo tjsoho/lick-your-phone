@@ -2,6 +2,7 @@ import { dispatchNotification } from "./notification-service";
 import {
   sendContractToMake,
   sendOnboardingSubmittedToMake,
+  agreementUrlForMake,
   sendOnboardingToMake,
 } from "./make-webhook";
 import { logAuditEvent } from "./audit-service";
@@ -116,7 +117,11 @@ export async function onIntakeCompleted(params: {
       clientName: params.clientName,
       clientEmail: params.clientEmail,
       venueAddress: params.venueAddress,
-      agreementUrl: params.agreementFileUrl ?? null,
+      agreementUrl: agreementUrlForMake(
+        appUrl,
+        params.proposalToken,
+        params.agreementFileUrl,
+      ),
       responsesUrl: payload.responsesUrl,
       intakeUrl: `${appUrl}/portal/${params.proposalToken}`,
       assets: params.assets,
@@ -167,7 +172,11 @@ export async function onProposalSignedOff(params: {
       clientName: params.clientName,
       clientEmail: params.clientEmail,
       venueAddress: params.venueAddress,
-      agreementUrl: params.agreementFileUrl ?? null,
+      agreementUrl: agreementUrlForMake(
+        appUrl,
+        params.proposalToken,
+        params.agreementFileUrl,
+      ),
       responsesUrl,
       intakeUrl: `${appUrl}/portal/${params.proposalToken}`,
       assets: params.assets,

@@ -493,7 +493,8 @@ export async function completeIntake(
     // The signed agreement, so the completion message can carry it. Looked
     // up rather than rebuilt: the client is emailed the very file they
     // signed, not a fresh render of it. A proposal with nothing on file
-    // sends null and the message goes out with the answers alone.
+    // sends null, and the automation is handed the portal's one-page note
+    // saying no copy is held, so the client's emails still go out.
     const { data: contractDoc } = await supabase
       .from("documents")
       .select("file_url")
