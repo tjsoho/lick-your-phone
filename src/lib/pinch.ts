@@ -18,6 +18,20 @@ const PINCH_SECRET_KEY = process.env.PINCH_SECRET_KEY || "";
 
 const PINCH_VERSION = "2020.1";
 
+/**
+ * WHICH PINCH THIS SERVER IS TALKING TO.
+ *
+ * The development copy talks to Pinch's test side and production to the live
+ * side, and both write to the one database. So anything that stores a Pinch
+ * id stores this beside it, and an id from one side is never sent to the
+ * other.
+ */
+export type PinchMode = "live" | "test";
+
+export function pinchMode(): PinchMode {
+  return /\/live\/?$/.test(PINCH_API_URL) ? "live" : "test";
+}
+
 /* ------------------------------------------------------------------ */
 /*  Auth – OAuth2 client-credentials flow                             */
 /* ------------------------------------------------------------------ */
@@ -88,17 +102,21 @@ export async function getPinchToken(): Promise<string> {
 
 async function pinchFetch<T>(
   path: string,
-  options: { method: string; body?: unknown },
+  options: { method: string; body?: unknown; baseUrl?: string },
 ): Promise<T> {
   const token = await getPinchToken();
+  const baseUrl = options.baseUrl ?? PINCH_API_URL;
 
   // The path only, never the body. The body of a bank account request is the
   // BSB and the account number, and a log is the last place those belong.
-  console.log(`Pinch ${options.method} ${PINCH_API_URL}${path}`);
+  // The query string is left off as well: a customer search carries a name
+  // or an email address in it.
+  const logPath = path.split("?")[0];
+  console.log(`Pinch ${options.method} ${baseUrl}${logPath}`);
 
   try {
     const res = await axios.request<T>({
-      url: `${PINCH_API_URL}${path}`,
+      url: `${baseUrl}${path}`,
       method: options.method,
       headers: {
         Authorization: `Bearer ${token}`,
@@ -111,12 +129,15 @@ async function pinchFetch<T>(
     return res.data;
   } catch (error: unknown) {
     if (error instanceof Error) {
-      console.error(`Pinch ${options.method} ${path} failed:`, error.message);
+      console.error(
+        `Pinch ${options.method} ${logPath} failed:`,
+        error.message,
+      );
       throw new Error(
-        `Pinch ${options.method} ${path} failed: ${error.message}`,
+        `Pinch ${options.method} ${logPath} failed: ${error.message}`,
       );
     }
-    throw new Error(`Pinch ${options.method} ${path} failed: Unknown error`);
+    throw new Error(`Pinch ${options.method} ${logPath} failed: Unknown error`);
   }
 }
 
@@ -220,6 +241,169 @@ export async function getPayer(payerId: string): Promise<PinchPayerWithSources> 
   return pinchFetch<PinchPayerWithSources>(`/payers/${payerId}`, {
     method: "GET",
   });
+}
+
+/* ------------------------------------------------------------------ */
+/*  The browser's key                                                 */
+/* ------------------------------------------------------------------ */
+
+let cachedPublishableKey: { key: string; mode: PinchMode } | null = null;
+
+/**
+ * THE KEY THE CLIENT'S BROWSER TOKENISES WITH.
+ *
+ * Read from Pinch rather than from an environment variable. The variable in
+ * production held another developer's test key for months and nothing said
+ * so, because a publishable key that belongs to the wrong account still makes
+ * tokens. They are simply no use to us. Asking Pinch with our own credentials
+ * cannot return somebody else's key, and it follows the mode by itself.
+ *
+ * A publishable key is meant to be public. It can make a token and nothing
+ * else.
+ */
+export async function getPublishableKey(): Promise<string> {
+  const mode = pinchMode();
+  if (cachedPublishableKey && cachedPublishableKey.mode === mode) {
+    return cachedPublishableKey.key;
+  }
+  // Pinch only answers this on the live address ("Cannot access this endpoint
+  // using test keys"), and the one answer carries both keys. So it is always
+  // read from there, and the key for the side this server talks to is the
+  // one picked out. A read of the account's own record, nothing more.
+  const merchant = await pinchFetch<{
+    livePublishableKey?: string | null;
+    testPublishableKey?: string | null;
+  }>("/merchants", {
+    method: "GET",
+    baseUrl: PINCH_API_URL.replace(/\/test\/?$/, "/live"),
+  });
+  const key =
+    mode === "live" ? merchant.livePublishableKey : merchant.testPublishableKey;
+  if (!key || !key.startsWith(mode === "live" ? "pk_live_" : "pk_test_")) {
+    throw new Error(`Pinch returned no ${mode} publishable key.`);
+  }
+  cachedPublishableKey = { key, mode };
+  return key;
+}
+
+/* ------------------------------------------------------------------ */
+/*  A bank account, by token                                          */
+/* ------------------------------------------------------------------ */
+
+/** What Pinch's capture script hands back for a tokenised account. */
+export function isPinchToken(value: unknown): value is string {
+  return typeof value === "string" && /^tkn_[A-Za-z0-9]{8,64}$/.test(value);
+}
+
+/**
+ * SAVE A BANK ACCOUNT TO A CUSTOMER WITHOUT EVER SEEING IT.
+ *
+ * The client's browser hands the BSB and the account number to Pinch and gets
+ * a short-lived token back. That token is all this server is given, and this
+ * call swaps it for a saved account on the customer. Pinch raises the direct
+ * debit agreement itself and emails the client their copy.
+ */
+export async function vaultBankToken(
+  payerId: string,
+  token: string,
+): Promise<PinchSource> {
+  if (!isPinchToken(token)) {
+    throw new Error("That is not a Pinch token.");
+  }
+  return pinchFetch<PinchSource>(`/payers/${payerId}/sources`, {
+    method: "POST",
+    body: { sourceType: "bank-account", token },
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/*  Finding the customer that is already there                        */
+/* ------------------------------------------------------------------ */
+
+/**
+ * THE XERO CONTACT A PINCH CUSTOMER BELONGS TO.
+ *
+ * Pinch keeps it in the customer's metadata, as a string of JSON, in an
+ * entry it writes itself once the customer and the Xero contact are tied
+ * together. The same metadata can hold anything else a merchant chose to put
+ * there, in any shape, so every step of this is defensive: no id is a normal
+ * answer, never an error.
+ */
+export function xeroContactIdOf(payer: { metadata?: unknown }): string | null {
+  let parsed: unknown = payer.metadata;
+  if (typeof parsed === "string") {
+    try {
+      parsed = JSON.parse(parsed);
+    } catch {
+      return null;
+    }
+  }
+  const entries = Array.isArray(parsed) ? parsed : parsed ? [parsed] : [];
+  for (const entry of entries) {
+    if (!entry || typeof entry !== "object") continue;
+    const record = entry as Record<string, unknown>;
+    if (record.MetaType !== "AccountingPayerV1") continue;
+    const direct = record.AccountingContactId;
+    if (typeof direct === "string" && direct.trim()) return direct.trim();
+    const match = record.MatchPayer;
+    if (match && typeof match === "object") {
+      const nested = (match as Record<string, unknown>).AccountingContactId;
+      if (typeof nested === "string" && nested.trim()) return nested.trim();
+    }
+  }
+  return null;
+}
+
+export interface PinchCustomerSummary {
+  id: string;
+  name: string;
+  companyName: string | null;
+  emailAddress: string | null;
+  xeroContactId: string | null;
+}
+
+interface PinchPayerListItem {
+  id: string;
+  firstName: string | null;
+  lastName: string | null;
+  emailAddress: string | null;
+  companyName: string | null;
+  metadata?: unknown;
+}
+
+function summarise(payer: PinchPayerListItem): PinchCustomerSummary {
+  const name = [payer.firstName, payer.lastName]
+    .filter((part) => part && part !== "-")
+    .join(" ")
+    .trim();
+  return {
+    id: payer.id,
+    name: name || payer.companyName || payer.id,
+    companyName: payer.companyName || null,
+    emailAddress: payer.emailAddress || null,
+    xeroContactId: xeroContactIdOf(payer),
+  };
+}
+
+/** Pinch's own search over name and email. Never returns a bank account. */
+export async function searchPayers(
+  filter: string,
+): Promise<PinchCustomerSummary[]> {
+  const res = await pinchFetch<{ data?: PinchPayerListItem[] }>(
+    `/payers?filter=${encodeURIComponent(filter)}&pageSize=25`,
+    { method: "GET" },
+  );
+  return (res.data ?? []).map(summarise);
+}
+
+/** One customer, cut down to what a link needs. No payment methods. */
+export async function getPayerSummary(
+  payerId: string,
+): Promise<PinchCustomerSummary> {
+  const payer = await pinchFetch<PinchPayerListItem>(`/payers/${payerId}`, {
+    method: "GET",
+  });
+  return summarise(payer);
 }
 
 /* ------------------------------------------------------------------ */

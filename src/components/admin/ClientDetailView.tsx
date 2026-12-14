@@ -33,6 +33,8 @@ import VenueLogoField from "@/components/admin/venues/VenueLogoField";
 import ProposalInternalNotes from "@/components/admin/ProposalInternalNotes";
 import PortalLinkCell from "@/components/admin/PortalLinkCell";
 import ProposalDiscountTimer from "@/components/admin/ProposalDiscountTimer";
+import PinchCustomerCard from "@/components/admin/PinchCustomerCard";
+import type { PinchCustomerSummary } from "@/lib/pinch";
 
 const EASE = "ease-brand";
 
@@ -160,6 +162,12 @@ type Client = {
   entity_name?: string;
   /** Their own logo, shown on the cover of every proposal written for them. */
   logo_url?: string | null;
+  /** The Pinch customer their bank details are saved to, once known. */
+  pinch_payer_id?: string | null;
+  pinch_payer_mode?: string | null;
+  xero_contact_id?: string | null;
+  pinch_linked_at?: string | null;
+  pinch_linked_by?: string | null;
   created_at: string;
   venues: Venue[];
   contacts: Contact[];
@@ -171,6 +179,12 @@ type Props = {
   states: State[];
   /** Absolute base URL, resolved server-side, for building portal links. */
   appUrl: string;
+  /** What Pinch says about this client's link, read on the server. */
+  pinchLink: {
+    mode: "live" | "test";
+    customer: PinchCustomerSummary | null;
+    unreadable: boolean;
+  };
 };
 
 function ClientInfoCard({
@@ -707,7 +721,12 @@ function PaymentLine({ status }: { status: string }) {
   );
 }
 
-export default function ClientDetailView({ client, states, appUrl }: Props) {
+export default function ClientDetailView({
+  client,
+  states,
+  appUrl,
+  pinchLink,
+}: Props) {
   const router = useRouter();
   const [showVenueForm, setShowVenueForm] = useState(false);
   const [showContactForm, setShowContactForm] = useState(false);
@@ -738,6 +757,19 @@ export default function ClientDetailView({ client, states, appUrl }: Props) {
       <div className="animate-rise mt-5">
         <ClientInfoCard client={client} onUpdated={refresh} />
       </div>
+
+      {/* Which Pinch customer their bank details are saved to */}
+      <PinchCustomerCard
+        clientId={client.id}
+        clientName={client.name}
+        linkedBy={client.pinch_linked_by ?? null}
+        linkedAt={client.pinch_linked_at ?? null}
+        hasXeroContact={Boolean(client.xero_contact_id)}
+        customer={pinchLink.customer}
+        unreadable={pinchLink.unreadable}
+        mode={pinchLink.mode}
+        onChanged={refresh}
+      />
 
       {/* Venues */}
       <section

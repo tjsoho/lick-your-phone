@@ -8,7 +8,9 @@ import { useCopy, useProposal } from "../ProposalContext";
 import {
   captureBankDetails,
   capturePaymentDetails,
+  getPinchPublishableKey,
 } from "@/server-actions/payment";
+import { CARD_PAYMENTS_ENABLED } from "@/lib/payment-options";
 import Link from "next/link";
 import Reveal, { revealDelay } from "../Reveal";
 
@@ -56,20 +58,6 @@ const CONFIRM_GREEN_TINT = "bg-[#86D6A5]/[0.18]";
 const HANDOFF_MS = 900;
 
 /**
- * WHETHER THE CLIENT MAY PAY BY CARD.
- *
- * Off. The agency's review on 13 October 2026: payment is to be limited to
- * bank accounts. This flipped twice before landing there, which is why the
- * card path is switched off rather than deleted — the Pinch tokenisation, the
- * form and the admin card view all still work, and turning this back on is a
- * one-word change with nothing to rebuild.
- *
- * Nothing is ever charged either way. Details are captured and passed to
- * accounting; see the interlock in `api/cron/process-payment`.
- */
-const CARD_PAYMENTS_ENABLED = false;
-
-/**
  * Proposals whose card was captured in THIS tab.
  *
  * The server's `paymentCaptured` is decided when the portal is served, so it
@@ -89,14 +77,24 @@ const capturedThisSession = new Set<string>();
 /* ------------------------------------------------------------------ */
 
 interface PinchCapture {
-  createToken: (opts: {
-    sourceType: string;
-    cardNumber: string;
-    expiryMonth: string;
-    expiryYear: string;
-    cvc: string;
-    cardholderName: string;
-  }) => Promise<{ token: string }>;
+  createToken: (
+    opts:
+      | {
+          sourceType: "credit-card";
+          cardNumber: string;
+          expiryMonth: string;
+          expiryYear: string;
+          cvc: string;
+          cardholderName: string;
+        }
+      | {
+          sourceType: "bank-account";
+          bankAccountName: string;
+          /** The BSB. Pinch's name for it covers New Zealand as well. */
+          bankAccountRouting: string;
+          bankAccountNumber: string;
+        },
+  ) => Promise<{ token: string }>;
 }
 
 declare global {
@@ -131,6 +129,20 @@ function formatExpiry(value: string): string {
   return digits;
 }
 
+/**
+ * THE FINGERPRINT OF PINCH'S SCRIPT.
+ *
+ * This script is handed the BSB and the account number, so the browser is
+ * told exactly which file it may run. If the file on Pinch's server ever
+ * differs by a single byte, the browser refuses it and the form says so,
+ * rather than running something nobody has looked at. The value is the one
+ * Pinch publishes beside the script tag in its own guide.
+ */
+const PINCH_SCRIPT_SRC =
+  "https://cdn.getpinch.com.au/capturejs/pinch.capture.v2.js";
+const PINCH_SCRIPT_INTEGRITY =
+  "sha384-hglYFSKC4AMA/rAQOGB3OiA8u5ri5F4qNMGgw4I+fggDSlTmPyREcj1J+VGnkAX8";
+
 /** Load Pinch capture.js dynamically – only when the user submits */
 function loadPinchScript(): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -139,13 +151,50 @@ function loadPinchScript(): Promise<void> {
       return;
     }
     const script = document.createElement("script");
-    script.src = "https://cdn.getpinch.com.au/capturejs/pinch.capture.v2.js";
+    script.src = PINCH_SCRIPT_SRC;
+    script.integrity = PINCH_SCRIPT_INTEGRITY;
+    script.crossOrigin = "anonymous";
     script.async = true;
     script.onload = () => resolve();
-    script.onerror = () =>
+    script.onerror = () => {
+      // Left in the page it would block every later attempt from loading a
+      // fresh copy, so a failed tag is taken out again.
+      script.remove();
       reject(new Error("Failed to load Pinch capture script"));
+    };
     document.head.appendChild(script);
   });
+}
+
+/**
+ * What Pinch says when it will not make a token, in words fit for a client.
+ *
+ * The script rejects with `{ hasError, errors: [{ errorMessage }] }` for a
+ * BSB it does not know or an account number of the wrong length, and with a
+ * plain Error when the network drops. Pinch's own sentence is used when
+ * there is one, because "that BSB is not valid" is something the client can
+ * fix and "something went wrong" is not.
+ */
+function pinchTokenError(err: unknown): string {
+  const fallback =
+    "We could not save those details just now. Please check them and try again.";
+  if (err && typeof err === "object" && "errors" in err) {
+    const errors = (err as { errors?: unknown }).errors;
+    if (Array.isArray(errors)) {
+      const messages = errors
+        .map((e) =>
+          e && typeof e === "object" && "errorMessage" in e
+            ? String((e as { errorMessage?: unknown }).errorMessage ?? "")
+            : "",
+        )
+        .filter(Boolean);
+      // The key is ours to get right, not the client's to read about.
+      if (messages.length && !messages.some((m) => /publishable/i.test(m))) {
+        return messages.join(" ");
+      }
+    }
+  }
+  return fallback;
 }
 
 /* ------------------------------------------------------------------ */
@@ -335,7 +384,11 @@ function AlreadyCaptured({ proposalToken }: { proposalToken: string }) {
         {t("capturedBody")}
       </p>
 
-      <OnboardingButton handoff={handoff} label={t("onboardingButton")} index={3} />
+      <OnboardingButton
+        handoff={handoff}
+        label={t("onboardingButton")}
+        index={3}
+      />
     </div>
   );
 }
@@ -397,7 +450,11 @@ function NoPaymentRequired({ proposalToken }: { proposalToken: string }) {
       </p>
 
       {!handoff.alreadyDone && (
-        <OnboardingButton handoff={handoff} label={t("onboardingButton")} index={3} />
+        <OnboardingButton
+          handoff={handoff}
+          label={t("onboardingButton")}
+          index={3}
+        />
       )}
     </div>
   );
@@ -480,12 +537,11 @@ function PaymentForm({
    * details." But some will only ever pay by card, so both are offered and
    * the bank account leads.
    *
-   * Either way nothing is charged here, and either way Pinch holds it. A
-   * card is tokenised in the browser, so the number never reaches us at all.
-   * A bank account is posted to our server and handed straight on to Pinch,
-   * which keeps it against the same payer. We are left with the name and the
-   * last three digits, which is enough to recognise an account and not
-   * enough to debit one.
+   * Either way nothing is charged here, and either way Pinch holds it. Both
+   * are tokenised in the browser, so neither a card number nor an account
+   * number ever reaches us. We are left with the name and the last three
+   * digits, which is enough to recognise an account and not enough to debit
+   * one.
    */
   const [method, setMethod] = useState<"bank" | "card">("bank");
   // `method` can only ever be "bank" while cards are switched off, because
@@ -502,7 +558,9 @@ function PaymentForm({
   const handleBsbChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
       const digits = e.target.value.replace(/\D/g, "").slice(0, 6);
-      setBsb(digits.length > 3 ? `${digits.slice(0, 3)}-${digits.slice(3)}` : digits);
+      setBsb(
+        digits.length > 3 ? `${digits.slice(0, 3)}-${digits.slice(3)}` : digits,
+      );
     },
     [],
   );
@@ -578,13 +636,50 @@ function PaymentForm({
       setStage("processing");
       setErrorMsg("");
       try {
-        // Our own server takes the numbers and hands them straight to
-        // Pinch, which holds them. Nothing is charged, and nothing of the
-        // account stays here but its last three digits.
+        // THE NUMBERS GO FROM THIS BROWSER TO PINCH AND NOWHERE ELSE.
+        //
+        // Pinch's script swaps the BSB and the account number for a token,
+        // and the token is all our own server is ever sent. It asks Pinch
+        // to save the account against the client's customer record. Nothing
+        // is charged, and nothing of the account is kept here but the name
+        // and the last three digits.
+        const key = await getPinchPublishableKey();
+        if (key.error || !key.data) {
+          throw new Error(
+            key.error ??
+              "We could not save those details just now. Please try again in a moment.",
+          );
+        }
+
+        await loadPinchScript();
+        if (!window.Pinch) {
+          throw new Error(
+            "The secure form failed to load. Please try again in a moment.",
+          );
+        }
+
+        const capture = new window.Pinch.Capture({
+          publishableKey: key.data.publishableKey,
+        });
+
+        let token: string;
+        try {
+          const created = await capture.createToken({
+            sourceType: "bank-account",
+            bankAccountName: accountName.trim(),
+            bankAccountRouting: bsbDigits,
+            bankAccountNumber: accountNumber,
+          });
+          token = created?.token;
+          if (!token) throw new Error("No token returned");
+        } catch (tokenErr) {
+          throw new Error(pinchTokenError(tokenErr));
+        }
+
         const result = await captureBankDetails(proposalId, {
+          token,
           accountName: accountName.trim(),
-          bsb: bsbDigits,
-          accountNumber,
+          lastThree: accountNumber.slice(-3),
         });
         if (result.error) throw new Error(result.error);
         capturedThisSession.add(proposalId);
@@ -638,9 +733,8 @@ function PaymentForm({
       //
       // Pinch tokenises it in the browser and we send on the token alone,
       // so a card number never touches our server at all. A bank account
-      // does pass through it, for one request, on its way to Pinch. Holding
-      // card numbers would put the agency inside PCI DSS; holding a token
-      // does not.
+      // goes the same way. Holding card numbers would put the agency inside
+      // PCI DSS; holding a token does not.
       const expiryFormatted = `${rawExp.slice(0, 2)}/${rawExp.slice(2)}`;
       const { token } = await capture.createToken({
         sourceType: "credit-card",
@@ -740,93 +834,98 @@ function PaymentForm({
             one method there is nothing to choose, so the client goes straight
             to the bank fields. */}
         {CARD_PAYMENTS_ENABLED && (
-        <Reveal index={1} className="grid grid-cols-2 gap-2 rounded-xl bg-lyp-white/5 p-1">
-          {(["bank", "card"] as const).map((option) => (
-            <button
-              key={option}
-              type="button"
-              onClick={() => {
-                setMethod(option);
-                setErrorMsg("");
-              }}
-              disabled={stage === "processing"}
-              aria-pressed={method === option}
-              className={`rounded-lg px-4 py-2.5 font-heading text-[12px] font-semibold uppercase tracking-[0.14em] transition-colors duration-300 ease-brand ${
-                method === option
-                  ? "bg-lyp-cherry text-lyp-white"
-                  : "text-lyp-white/60 hover:text-lyp-white"
-              }`}
-            >
-              {option === "bank" ? t("methodBank") : t("methodCard")}
-            </button>
-          ))}
-        </Reveal>
+          <Reveal
+            index={1}
+            className="grid grid-cols-2 gap-2 rounded-xl bg-lyp-white/5 p-1"
+          >
+            {(["bank", "card"] as const).map((option) => (
+              <button
+                key={option}
+                type="button"
+                onClick={() => {
+                  setMethod(option);
+                  setErrorMsg("");
+                }}
+                disabled={stage === "processing"}
+                aria-pressed={method === option}
+                className={`rounded-lg px-4 py-2.5 font-heading text-[12px] font-semibold uppercase tracking-[0.14em] transition-colors duration-300 ease-brand ${
+                  method === option
+                    ? "bg-lyp-cherry text-lyp-white"
+                    : "text-lyp-white/60 hover:text-lyp-white"
+                }`}
+              >
+                {option === "bank" ? t("methodBank") : t("methodCard")}
+              </button>
+            ))}
+          </Reveal>
         )}
 
         {method === "bank" ? (
           <>
-        {/* Account name */}
-        <Reveal index={2}>
-          <label
-            htmlFor="bank-account-name"
-            className="font-body text-xs text-lyp-white/50 uppercase tracking-wider mb-1.5 block"
-          >
-            {t("accountNameLabel")}
-          </label>
-          <input
-            id="bank-account-name"
-            type="text"
-            value={accountName}
-            onChange={(e) => setAccountName(e.target.value)}
-            placeholder="Name on the account"
-            className="w-full rounded-lg border border-lyp-white/10 bg-lyp-white/5 px-4 py-3.5 font-body text-sm text-lyp-white placeholder:text-lyp-white/30 focus:border-lyp-cherry focus:outline-none focus:ring-1 focus:ring-lyp-cherry transition-colors"
-            disabled={stage === "processing"}
-            autoComplete="off"
-          />
-        </Reveal>
+            {/* Account name */}
+            <Reveal index={2}>
+              <label
+                htmlFor="bank-account-name"
+                className="font-body text-xs text-lyp-white/50 uppercase tracking-wider mb-1.5 block"
+              >
+                {t("accountNameLabel")}
+              </label>
+              <input
+                id="bank-account-name"
+                type="text"
+                value={accountName}
+                onChange={(e) => setAccountName(e.target.value)}
+                placeholder="Name on the account"
+                className="w-full rounded-lg border border-lyp-white/10 bg-lyp-white/5 px-4 py-3.5 font-body text-sm text-lyp-white placeholder:text-lyp-white/30 focus:border-lyp-cherry focus:outline-none focus:ring-1 focus:ring-lyp-cherry transition-colors"
+                disabled={stage === "processing"}
+                autoComplete="off"
+              />
+            </Reveal>
 
-        {/* BSB and account number */}
-        <Reveal index={3} className="grid grid-cols-[7rem_minmax(0,1fr)] gap-4">
-          <div>
-            <label
-              htmlFor="bank-bsb"
-              className="font-body text-xs text-lyp-white/50 uppercase tracking-wider mb-1.5 block"
+            {/* BSB and account number */}
+            <Reveal
+              index={3}
+              className="grid grid-cols-[7rem_minmax(0,1fr)] gap-4"
             >
-              {t("bsbLabel")}
-            </label>
-            <input
-              id="bank-bsb"
-              type="text"
-              inputMode="numeric"
-              value={bsb}
-              onChange={handleBsbChange}
-              placeholder="083-004"
-              className="w-full rounded-lg border border-lyp-white/10 bg-lyp-white/5 px-4 py-3.5 font-body text-sm tabular-nums text-lyp-white placeholder:text-lyp-white/30 focus:border-lyp-cherry focus:outline-none focus:ring-1 focus:ring-lyp-cherry transition-colors"
-              disabled={stage === "processing"}
-              autoComplete="off"
-            />
-          </div>
-          <div>
-            <label
-              htmlFor="bank-account-number"
-              className="font-body text-xs text-lyp-white/50 uppercase tracking-wider mb-1.5 block"
-            >
-              {t("accountNumberLabel")}
-            </label>
-            <input
-              id="bank-account-number"
-              type="text"
-              inputMode="numeric"
-              value={accountNumber}
-              onChange={handleAccountNumberChange}
-              placeholder="12345678"
-              className="w-full rounded-lg border border-lyp-white/10 bg-lyp-white/5 px-4 py-3.5 font-body text-sm tabular-nums text-lyp-white placeholder:text-lyp-white/30 focus:border-lyp-cherry focus:outline-none focus:ring-1 focus:ring-lyp-cherry transition-colors"
-              disabled={stage === "processing"}
-              autoComplete="off"
-            />
-          </div>
-        </Reveal>
-
+              <div>
+                <label
+                  htmlFor="bank-bsb"
+                  className="font-body text-xs text-lyp-white/50 uppercase tracking-wider mb-1.5 block"
+                >
+                  {t("bsbLabel")}
+                </label>
+                <input
+                  id="bank-bsb"
+                  type="text"
+                  inputMode="numeric"
+                  value={bsb}
+                  onChange={handleBsbChange}
+                  placeholder="083-004"
+                  className="w-full rounded-lg border border-lyp-white/10 bg-lyp-white/5 px-4 py-3.5 font-body text-sm tabular-nums text-lyp-white placeholder:text-lyp-white/30 focus:border-lyp-cherry focus:outline-none focus:ring-1 focus:ring-lyp-cherry transition-colors"
+                  disabled={stage === "processing"}
+                  autoComplete="off"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="bank-account-number"
+                  className="font-body text-xs text-lyp-white/50 uppercase tracking-wider mb-1.5 block"
+                >
+                  {t("accountNumberLabel")}
+                </label>
+                <input
+                  id="bank-account-number"
+                  type="text"
+                  inputMode="numeric"
+                  value={accountNumber}
+                  onChange={handleAccountNumberChange}
+                  placeholder="12345678"
+                  className="w-full rounded-lg border border-lyp-white/10 bg-lyp-white/5 px-4 py-3.5 font-body text-sm tabular-nums text-lyp-white placeholder:text-lyp-white/30 focus:border-lyp-cherry focus:outline-none focus:ring-1 focus:ring-lyp-cherry transition-colors"
+                  disabled={stage === "processing"}
+                  autoComplete="off"
+                />
+              </div>
+            </Reveal>
           </>
         ) : (
           <>

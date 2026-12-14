@@ -26,6 +26,15 @@ export const clients = pgTable("clients", {
   entityName: text("entity_name"),
   /** The client's own logo, shown on their proposal cover. */
   logoUrl: text("logo_url"),
+  /** The Pinch customer this client's bank details are saved to. */
+  pinchPayerId: text("pinch_payer_id"),
+  /** "live" or "test". An id from one is never used against the other. */
+  pinchPayerMode: text("pinch_payer_mode"),
+  /** The Xero contact id the linked Pinch customer carries. */
+  xeroContactId: text("xero_contact_id"),
+  pinchLinkedAt: timestamp("pinch_linked_at", { withTimezone: true }),
+  /** A staff email, or "portal" when a client submission made the customer. */
+  pinchLinkedBy: text("pinch_linked_by"),
   createdAt: timestamp("created_at", { withTimezone: true })
     .defaultNow()
     .notNull(),

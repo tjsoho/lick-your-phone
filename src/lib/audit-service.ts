@@ -86,6 +86,11 @@ interface AuditPayloadMap {
     accountName?: string;
     accountLastThree?: string;
     proposalId?: string;
+    /**
+     * Which Pinch customer the account was saved to: the one staff linked,
+     * the one an earlier submission made, or a new one.
+     */
+    pinchCustomer?: "linked" | "returning" | "new";
   };
   /**
    * A member of staff asked to see a stored account in full. Timeline only,
