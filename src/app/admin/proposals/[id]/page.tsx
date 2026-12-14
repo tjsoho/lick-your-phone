@@ -165,6 +165,23 @@ const eventDetails: Record<
     getDescription: (meta) =>
       `${meta?.viewedBy || "A staff member"} viewed the full account number.`,
   },
+  // The minute or two between a new client pressing Save and their account
+  // showing in Pinch, and the rare end where it never got there. Without
+  // these two the timeline would print the raw record.
+  PAYMENT_DETAILS_HELD: {
+    title: "Bank Details Received",
+    color: "border-[#F0E4C9] bg-[#FBF3E3] text-[#9A7B2E]",
+    icon: Landmark,
+    getDescription: () =>
+      "The client saved their bank details. They are on their way to Pinch and will show as captured within a few minutes.",
+  },
+  PAYMENT_DETAILS_NOT_SAVED: {
+    title: "Bank Details Not Saved",
+    color: "border-lyp-cherry/15 bg-lyp-cherry/[0.06] text-lyp-cherry",
+    icon: AlertCircle,
+    getDescription: () =>
+      "The client's bank details did not reach Pinch. Send them their portal link again and it will ask once more.",
+  },
   PAYMENT_FAILED: {
     title: "Payment Failed",
     color: "border-lyp-cherry/15 bg-lyp-cherry/[0.06] text-lyp-cherry",

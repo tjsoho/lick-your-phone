@@ -128,17 +128,69 @@ async function pinchFetch<T>(
 
     return res.data;
   } catch (error: unknown) {
-    if (error instanceof Error) {
-      console.error(
-        `Pinch ${options.method} ${logPath} failed:`,
-        error.message,
-      );
-      throw new Error(
-        `Pinch ${options.method} ${logPath} failed: ${error.message}`,
-      );
-    }
-    throw new Error(`Pinch ${options.method} ${logPath} failed: Unknown error`);
+    const status = axios.isAxiosError(error)
+      ? (error.response?.status ?? null)
+      : null;
+    const detail = axios.isAxiosError(error)
+      ? pinchErrorText(error.response?.data)
+      : "";
+    const message = error instanceof Error ? error.message : "Unknown error";
+    console.error(
+      `Pinch ${options.method} ${logPath} failed:`,
+      message,
+      detail,
+    );
+    throw new PinchApiError(
+      `Pinch ${options.method} ${logPath} failed: ${message}`,
+      status,
+      detail,
+    );
   }
+}
+
+/**
+ * A FAILED CALL TO PINCH, WITH THE STATUS IT CAME BACK WITH.
+ *
+ * The background job that attaches a held account has to tell two failures
+ * apart. A 400 means Pinch read the request and refused it, so trying again
+ * with the same one-off code will never work. Anything else, a timeout or a
+ * 500, says nothing about the code and is worth another go a minute later.
+ */
+export class PinchApiError extends Error {
+  constructor(
+    message: string,
+    /** The HTTP status, or null when no answer came back at all. */
+    public readonly status: number | null,
+    /** Pinch's own wording, with anything that looks like a secret removed. */
+    public readonly detail: string,
+  ) {
+    super(message);
+    this.name = "PinchApiError";
+  }
+}
+
+/**
+ * Pinch's error body, cut down to its sentences.
+ *
+ * One of them quotes the one-off code back ("Token tkn_... has already been
+ * consumed"), so codes are masked, and any long run of digits goes the same
+ * way in case a message ever quotes an account.
+ */
+function pinchErrorText(data: unknown): string {
+  const lines: string[] = [];
+  const entries = Array.isArray(data) ? data : data ? [data] : [];
+  for (const entry of entries) {
+    if (typeof entry === "string") lines.push(entry);
+    else if (entry && typeof entry === "object") {
+      const text = (entry as Record<string, unknown>).errorMessage;
+      if (typeof text === "string") lines.push(text);
+    }
+  }
+  return lines
+    .join(" ")
+    .replace(/tkn_[A-Za-z0-9]+/g, "tkn_***")
+    .replace(/\d{5,}/g, "***")
+    .slice(0, 300);
 }
 
 /* ------------------------------------------------------------------ */
@@ -404,6 +456,54 @@ export async function getPayerSummary(
     method: "GET",
   });
   return summarise(payer);
+}
+
+/**
+ * THE PINCH CUSTOMER THAT CAME FROM A GIVEN XERO CONTACT.
+ *
+ * A new client is made in Xero first, and Pinch pulls the contact in by
+ * itself a minute or two later. That customer is the one the bank account
+ * belongs on: adding an account to it leaves one record on Pinch's screen,
+ * where making a customer through the API leaves two.
+ *
+ * Pinch has no lookup by Xero contact id, so this searches by what we know
+ * (an email address, a name) and keeps only the customer whose Xero contact
+ * id is exactly ours. The search finds candidates. The id decides.
+ *
+ * Null means Pinch has not picked the contact up yet, which is the normal
+ * answer for the first minute or two. Two different customers carrying the
+ * same Xero contact id is not something to choose between, so that throws.
+ */
+export async function findPayerByXeroContactId(
+  xeroContactId: string,
+  hints: Array<string | null | undefined>,
+): Promise<PinchCustomerSummary | null> {
+  const wanted = xeroContactId.trim().toLowerCase();
+  if (!wanted) return null;
+  const searches = Array.from(
+    new Set(
+      hints
+        .map((hint) => (hint ?? "").trim())
+        .filter((hint) => hint.length >= 3),
+    ),
+  );
+  const matches = new Map<string, PinchCustomerSummary>();
+  for (const search of searches) {
+    for (const customer of await searchPayers(search)) {
+      if ((customer.xeroContactId ?? "").toLowerCase() === wanted) {
+        matches.set(customer.id, customer);
+      }
+    }
+    // The first search that finds it is enough. A second one can only find
+    // the same customer again.
+    if (matches.size > 0) break;
+  }
+  if (matches.size > 1) {
+    throw new Error(
+      `${matches.size} Pinch customers carry the same Xero contact id.`,
+    );
+  }
+  return matches.values().next().value ?? null;
 }
 
 /* ------------------------------------------------------------------ */

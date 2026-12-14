@@ -35,6 +35,13 @@ export const clients = pgTable("clients", {
   pinchLinkedAt: timestamp("pinch_linked_at", { withTimezone: true }),
   /** A staff email, or "portal" when a client submission made the customer. */
   pinchLinkedBy: text("pinch_linked_by"),
+  /**
+   * The one-off word sent to Make with a request for this client's Xero
+   * contact. Make sends it back with the contact's id, which is how the
+   * answer is known to be an answer.
+   */
+  xeroRequestToken: text("xero_request_token"),
+  xeroRequestedAt: timestamp("xero_requested_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true })
     .defaultNow()
     .notNull(),

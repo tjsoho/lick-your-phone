@@ -15,6 +15,8 @@ export type AuditEvent =
   | "INTAKE_COMPLETED"
   | "PAYMENT_SUCCEEDED"
   | "PAYMENT_CAPTURED"
+  | "PAYMENT_DETAILS_HELD"
+  | "PAYMENT_DETAILS_NOT_SAVED"
   | "PROPOSAL_VIEWED"
   | "PROPOSAL_SIGNED_OFF"
   | "BANK_DETAILS_VIEWED"
@@ -92,6 +94,25 @@ interface AuditPayloadMap {
      */
     pinchCustomer?: "linked" | "returning" | "new";
   };
+  /**
+   * THE MINUTE OR TWO BETWEEN SAVE AND PINCH. Timeline only, both of them.
+   *
+   * A new client's Pinch customer is pulled in from Xero by Pinch itself, a
+   * little after they sign. If they press Save before it has arrived, the
+   * account is held and added as soon as it does. `PAYMENT_CAPTURED` is
+   * written then, when the account is really in Pinch, so the bell and the
+   * team's email never say "captured" about something still on its way.
+   *
+   * `PAYMENT_DETAILS_NOT_SAVED` is the rare end where it never arrived and
+   * the client has to be asked again.
+   */
+  PAYMENT_DETAILS_HELD: {
+    proposalId: string;
+    accountName: string;
+    accountLastThree: string;
+    reason: string;
+  };
+  PAYMENT_DETAILS_NOT_SAVED: { reason: string };
   /**
    * A member of staff asked to see a stored account in full. Timeline only,
    * never dispatched: it is a record of who looked, for the agency's own

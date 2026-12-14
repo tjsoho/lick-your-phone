@@ -2,21 +2,26 @@
 
 import { createAdminClient, createClient } from "@/utils/server";
 import {
-  // `encryptField` has gone: nothing writes an account into our database any
-  // more. `decryptField` stays for the accounts taken before Pinch held them.
+  // `decryptField` is for the accounts taken before Pinch held them.
+  // `encryptField` is for one thing only: Pinch's one-off code, held for the
+  // minute or two before a new client's Pinch customer exists. Never a BSB
+  // or an account number, which do not reach this server at all.
+  bankDetailsConfigured,
   decryptField,
+  encryptField,
   formatBsb,
 } from "@/lib/bank-details";
 import {
   createPayer,
   getPayer,
-  getPayerSummary,
   getPublishableKey,
   isPinchToken,
   pinchMode,
-  vaultBankToken,
   vaultSource,
 } from "@/lib/pinch";
+import { placeBankToken, type AttachClient } from "@/lib/pinch-attach";
+import { requestXeroContactOnly } from "@/lib/xero-contact";
+import { after } from "next/server";
 import crypto from "crypto";
 import { dispatchNotification } from "@/lib/notification-service";
 import { logAuditEvent } from "@/lib/audit-service";
@@ -397,9 +402,15 @@ export async function getPinchPublishableKey(): Promise<{
  * What that buys: the BSB and the account number never reach this server at
  * all, so they cannot be in its logs, its memory or its database.
  *
- * Which customer the account lands on is decided by `resolvePinchCustomer`
- * below: the one staff linked, the one an earlier submission made, or a new
- * one.
+ * Which customer the account lands on is decided by `placeBankToken`: the
+ * one staff linked, the one an earlier submission made, or the one Pinch
+ * pulled in from the client's Xero contact. This portal never makes a Pinch
+ * customer itself, because one made through the API shows twice on Pinch's
+ * screen.
+ *
+ * A new client's customer may not exist yet when they press Save. Then
+ * Pinch's one-off code is held, encrypted, and added a minute or two later
+ * by `api/cron/pinch-attach`. The client's screen is the same either way.
  *
  * What it costs: a Pinch outage stops a client submitting, rather than
  * quietly storing something we would then have to move. That is the right way
@@ -452,49 +463,40 @@ export async function captureBankDetails(
       );
     }
 
-    const clientRow = proposal.clients as unknown as {
-      id: string;
-      name: string;
-      email: string;
-      pinch_payer_id: string | null;
-      pinch_payer_mode: string | null;
-      xero_contact_id: string | null;
-    } | null;
+    const clientRow = proposal.clients as unknown as AttachClient | null;
 
     /**
      * HAND IT TO PINCH BEFORE ANYTHING IS WRITTEN DOWN HERE.
      *
-     * If this throws, nothing has been recorded and the client is told to
-     * try again. The alternative, writing the row first and vaulting after,
-     * leaves an account half-stored in two places, which is worse than a
-     * client having to press the button twice.
+     * Three answers. Attached: it is on the customer. Rejected: Pinch
+     * refused the code itself, nothing is recorded and the client is asked
+     * to try again. Waiting: the customer is not there yet, so the code is
+     * held and the job that runs every minute finishes it.
      */
-    let payerId: string;
-    let sourceId: string;
-    let savedTo: "linked" | "returning" | "new";
-    try {
-      const customer = await resolvePinchCustomer(supabase, {
-        client: clientRow,
-        signerEmail: proposal.signer_email,
-      });
-      payerId = customer.payerId;
-      savedTo = customer.savedTo;
-      const source = await vaultBankToken(payerId, input.token);
-      // Pinch refuses a card token on this path itself ("Invalid source
-      // type. Token is for credit-card"). This is the same check from our
-      // side, so a card can never be written down here as a bank account.
-      if (source.sourceType && source.sourceType !== "bank-account") {
-        throw new Error(
-          `Pinch saved a ${source.sourceType}, not a bank account.`,
-        );
-      }
-      sourceId = source.id;
-    } catch (err) {
-      console.error(
-        "[pinch] bank account could not be saved:",
-        (err as Error).message,
-      );
+    const placed = await placeBankToken(supabase, {
+      client: clientRow,
+      signerEmail: proposal.signer_email,
+      token: input.token,
+    });
+
+    if (placed.kind === "rejected") {
+      console.error("[pinch] bank account could not be saved:", placed.reason);
       throw new Error(TRY_AGAIN);
+    }
+
+    let heldCode: string | null = null;
+    if (placed.kind === "waiting") {
+      // With no key there is nowhere safe to keep the code, and a code kept
+      // unsafely is worse than a client pressing the button again.
+      if (!bankDetailsConfigured()) {
+        console.error(
+          "[pinch] the account has to wait but no key is set to hold it:",
+          placed.reason,
+        );
+        throw new Error(TRY_AGAIN);
+      }
+      heldCode = encryptField(input.token);
+      console.log("[pinch] bank account held for now:", placed.reason);
     }
 
     const now = new Date().toISOString();
@@ -503,10 +505,10 @@ export async function captureBankDetails(
       .insert({
         proposal_id: proposalId,
         bank_account_name: accountName,
-        // The two ids are the whole record of the account now. Neither is
-        // any use without our Pinch credentials.
-        pinch_payer_id: payerId,
-        pinch_source_id: sourceId,
+        // The two ids are the whole record of the account. Neither is any
+        // use without our Pinch credentials. Both are empty while it waits.
+        pinch_payer_id: placed.kind === "attached" ? placed.payerId : null,
+        pinch_source_id: placed.kind === "attached" ? placed.sourceId : null,
         // Enough to recognise an account on a screen, not enough to debit it.
         bank_account_last_three: accountLastThree,
         // Submitting the form IS the authority; the wording sits above the
@@ -514,6 +516,12 @@ export async function captureBankDetails(
         bank_authorised_at: now,
         status: "details_captured",
         details_captured_at: now,
+        pinch_attach_status: placed.kind === "attached" ? "attached" : "pending",
+        pinch_attach_mode: pinchMode(),
+        pinch_pending_token: heldCode,
+        pinch_attached_at: placed.kind === "attached" ? now : null,
+        pinch_attach_last_error:
+          placed.kind === "waiting" ? placed.reason.slice(0, 300) : null,
       })
       .select("id")
       .single();
@@ -549,13 +557,39 @@ export async function captureBankDetails(
       intakeUrl: `${appUrl}/intake/${proposal.token}`,
     };
 
-    await Promise.allSettled([
-      logAuditEvent(proposalId, "PAYMENT_CAPTURED", {
-        ...payload,
-        pinchCustomer: savedTo,
-      }),
-      dispatchNotification("PAYMENT_CAPTURED", payload),
-    ]);
+    if (placed.kind === "attached") {
+      await Promise.allSettled([
+        logAuditEvent(proposalId, "PAYMENT_CAPTURED", {
+          ...payload,
+          pinchCustomer: placed.savedTo,
+        }),
+        dispatchNotification("PAYMENT_CAPTURED", payload),
+      ]);
+    } else {
+      // Held, not captured. The team is told when it is really in Pinch.
+      await logAuditEvent(
+        proposalId,
+        "PAYMENT_DETAILS_HELD",
+        {
+          proposalId,
+          accountName,
+          accountLastThree: accountLastThree ?? "",
+          reason: placed.reason,
+        },
+        { actorType: "client" },
+      );
+      // Signing already asked Make for the Xero contact. If no answer has
+      // come, ask again now and do not make the client wait for it.
+      if (clientRow && !clientRow.xero_contact_id) {
+        const clientId = clientRow.id;
+        const signerEmail = proposal.signer_email;
+        after(() =>
+          requestXeroContactOnly(clientId, { signerEmail }).catch((err) =>
+            console.error("[xero] request after save failed:", err),
+          ),
+        );
+      }
+    }
 
     return { data: { paymentId: payment.id }, error: null };
   } catch (error) {
@@ -565,86 +599,6 @@ export async function captureBankDetails(
 
 const TRY_AGAIN =
   "We could not save those details just now. Please try again in a moment.";
-
-/**
- * WHICH PINCH CUSTOMER THE ACCOUNT GOES ON.
- *
- * Three cases, and the order matters.
- *
- * - LINKED. Staff tied this client to a Pinch customer that carries a Xero
- *   contact id. Pinch's rule for adding to an existing customer is that we
- *   hold that id and can find the one customer with certainty, so the
- *   customer is read back and its id compared before anything is added. If
- *   it no longer matches, nothing is saved and nobody is guessed at.
- * - RETURNING. An earlier submission through this portal made a customer for
- *   this client. The same one is used again, so a client who comes back does
- *   not gain a second record.
- * - NEW. No customer is known. One is made, and remembered on the client.
- *
- * A stored id only counts when it came from the Pinch this server talks to.
- * The development copy and production share a database but not a Pinch.
- */
-async function resolvePinchCustomer(
-  supabase: Awaited<ReturnType<typeof createAdminClient>>,
-  ctx: {
-    client: {
-      id: string;
-      name: string;
-      email: string;
-      pinch_payer_id: string | null;
-      pinch_payer_mode: string | null;
-      xero_contact_id: string | null;
-    } | null;
-    signerEmail: string | null;
-  },
-): Promise<{ payerId: string; savedTo: "linked" | "returning" | "new" }> {
-  const { client } = ctx;
-  const mode = pinchMode();
-
-  if (client?.pinch_payer_id && client.pinch_payer_mode === mode) {
-    const current = await getPayerSummary(client.pinch_payer_id);
-    if (client.xero_contact_id) {
-      if (current.xeroContactId !== client.xero_contact_id) {
-        throw new Error(
-          `Linked Pinch customer ${client.pinch_payer_id} no longer carries the Xero contact it was linked with.`,
-        );
-      }
-      return { payerId: current.id, savedTo: "linked" };
-    }
-    return { payerId: current.id, savedTo: "returning" };
-  }
-
-  const nameParts = (client?.name || "").trim().split(/\s+/);
-  const payer = await createPayer({
-    firstName: nameParts[0] || "Client",
-    lastName: nameParts.slice(1).join(" ") || "-",
-    emailAddress: ctx.signerEmail || client?.email || "",
-    companyName: client?.name || undefined,
-  });
-
-  if (client?.id) {
-    // Remembered so the next submission lands on the same customer. A failure
-    // to remember must not undo a save that has already reached Pinch.
-    const { error } = await supabase
-      .from("clients")
-      .update({
-        pinch_payer_id: payer.id,
-        pinch_payer_mode: mode,
-        xero_contact_id: null,
-        pinch_linked_at: new Date().toISOString(),
-        pinch_linked_by: "portal",
-      })
-      .eq("id", client.id);
-    if (error) {
-      console.error(
-        "[pinch] could not remember the new customer on the client:",
-        error.message,
-      );
-    }
-  }
-
-  return { payerId: payer.id, savedTo: "new" };
-}
 
 /**
  * Show a member of staff the whole account, once, on purpose.
@@ -677,7 +631,22 @@ export async function revealBankDetails(proposalId: string): Promise<{
       .maybeSingle();
 
     if (error) throw new Error(error.message);
-    if (!payment) return { data: null, error: "No bank details on file." };
+    if (!payment) {
+      // Held for a new client whose Pinch customer has not arrived yet.
+      const { data: held } = await supabase
+        .from("payments")
+        .select("id")
+        .eq("proposal_id", proposalId)
+        .eq("pinch_attach_status", "pending")
+        .limit(1)
+        .maybeSingle();
+      return {
+        data: null,
+        error: held
+          ? "These details are still on their way to Pinch. Try again in a few minutes."
+          : "No bank details on file.",
+      };
+    }
 
     let accountName = payment.bank_account_name ?? "";
     let bsb: string;

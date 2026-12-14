@@ -428,6 +428,7 @@ export async function signProposal(input: SignProposalInput) {
     after(() =>
       onProposalSigned({
         proposalId: input.proposalId,
+        clientId: clientObj?.id ?? null,
         clientName: clientObj?.name ?? "Client",
         clientSlug,
         venueName: venueObj?.name ?? "Venue",

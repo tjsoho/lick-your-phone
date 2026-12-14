@@ -1,4 +1,5 @@
 import axios from "axios";
+import type { XeroRequestBlock } from "./xero-contact";
 
 /**
  * THE SIGNED CONTRACT, HANDED STRAIGHT TO MAKE.
@@ -81,6 +82,12 @@ export interface MakeContractInput {
   contractUrl: string;
   /** Where the client fills in their onboarding. The portal, not Jotform. */
   intakeUrl: string;
+  /**
+   * Set for a new client who has no Xero contact yet. Make's first step
+   * finds or makes the contact and tells the portal its id. Left out for a
+   * client who already has one, and the step is then skipped.
+   */
+  xero?: XeroRequestBlock | null;
   lineItems: Array<{
     serviceName: string;
     priceCents: number;
@@ -106,6 +113,9 @@ export function buildMakeContractPayload(input: MakeContractInput) {
 
   return {
     record_id: input.proposalId,
+    // Only present when there is something to ask for. Make's Xero step
+    // runs on the presence of `xero.name` and is skipped without it.
+    ...(input.xero ? { xero: input.xero } : {}),
     business_name: input.venueName || input.clientName,
     abn: input.abn ?? "",
     contact: {

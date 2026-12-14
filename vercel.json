@@ -7,6 +7,10 @@
     {
       "path": "/api/cron/followups",
       "schedule": "30 * * * *"
+    },
+    {
+      "path": "/api/cron/pinch-attach",
+      "schedule": "* * * * *"
     }
   ]
 }

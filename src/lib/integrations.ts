@@ -7,9 +7,12 @@ import {
 } from "./make-webhook";
 import { logAuditEvent } from "./audit-service";
 import { getAppUrl } from "./app-url";
+import { prepareXeroRequest } from "./xero-contact";
 
 interface IntegrationContext {
   proposalId: string;
+  /** Whose Xero contact to ask Make for. Absent only on very old callers. */
+  clientId?: string | null;
   clientName: string;
   clientSlug: string;
   venueName: string;
@@ -49,6 +52,13 @@ export async function onProposalSigned(ctx: IntegrationContext) {
     signerEmail: ctx.signerEmail,
   };
 
+  // A new client gets their Xero contact made now, at signing, so Pinch has
+  // pulled it in as a customer by the time they reach the bank details form.
+  // Null for a client who already has one. Never throws.
+  const xero = await prepareXeroRequest(ctx.clientId, {
+    signerEmail: ctx.signerEmail,
+  });
+
   await Promise.allSettled([
     dispatchNotification("PROPOSAL_SIGNED", payload),
     logAuditEvent(ctx.proposalId, "PROPOSAL_SIGNED", payload),
@@ -66,6 +76,7 @@ export async function onProposalSigned(ctx: IntegrationContext) {
       contractUrl: ctx.documentUrl,
       intakeUrl: `${appUrl}/portal/${ctx.proposalId}`,
       lineItems: ctx.lineItems,
+      xero,
     }),
   ]);
 }
