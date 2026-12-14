@@ -258,7 +258,13 @@ export async function POST(request: NextRequest) {
 
     const eventType = body.type;
 
-    console.log(`[Pinch Webhook] Received event: ${eventType}, body:`, body);
+    // The type and the event id, never the body. An event about a customer
+    // carries their payment methods, bank account number included.
+    console.log(
+      `[Pinch Webhook] Received event: ${eventType}${
+        typeof body.id === "string" ? ` (${body.id})` : ""
+      }`,
+    );
 
     if (!eventType) {
       return NextResponse.json(

@@ -92,7 +92,9 @@ async function pinchFetch<T>(
 ): Promise<T> {
   const token = await getPinchToken();
 
-  console.log(`Pinch ${options.method} ${PINCH_API_URL}${path}`, options.body);
+  // The path only, never the body. The body of a bank account request is the
+  // BSB and the account number, and a log is the last place those belong.
+  console.log(`Pinch ${options.method} ${PINCH_API_URL}${path}`);
 
   try {
     const res = await axios.request<T>({
@@ -135,7 +137,6 @@ export async function createPayer(data: {
   emailAddress: string;
   companyName?: string;
 }): Promise<PinchPayer> {
-  console.log("Creating Pinch payer with data:", data);
   return pinchFetch<PinchPayer>("/payers", {
     method: "POST",
     body: data,
