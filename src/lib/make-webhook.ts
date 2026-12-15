@@ -613,3 +613,42 @@ export async function sendFollowUpAlertToMake(
     `follow-up alert for ${input.proposalId}`,
   );
 }
+
+/**
+ * A RESET LINK FOR SOMEBODY WHO HAS FORGOTTEN THEIR PASSWORD.
+ *
+ * "When we are logging in there is no 'forgot your password?' option to
+ * reset a password if we forgot it."
+ *
+ * The portal sends no email of its own, so this goes through the same Make
+ * scenario as the contract, on the Gmail connection that already sends as
+ * the agency. `xero_only` keeps the contract steps out of it.
+ *
+ * Only three things are handed over: who it is for, which copy of the
+ * portal they asked from, and the one-off token. The wording and the link
+ * are put together in Make, and Make refuses any address for the portal it
+ * does not know. So this webhook cannot be used to send somebody an email
+ * that says whatever the caller likes.
+ */
+export async function sendPasswordResetToMake(input: {
+  email: string;
+  appUrl: string;
+  tokenHash: string;
+}): Promise<MakeSendResult> {
+  if (!MAKE_CONTRACT_WEBHOOK_URL) {
+    return { ok: false, error: "The reset email is not configured." };
+  }
+  return postToMake(
+    MAKE_CONTRACT_WEBHOOK_URL,
+    {
+      record_id: "password-reset",
+      xero_only: true,
+      password_reset: {
+        email: input.email,
+        app_url: input.appUrl.replace(/\/+$/, ""),
+        token_hash: input.tokenHash,
+      },
+    },
+    "password reset",
+  );
+}

@@ -1,7 +1,15 @@
 "use client";
 
 import login from "@/server-actions/admin";
-import { ArrowRight, Eye, EyeOff, Loader2, AlertCircle } from "lucide-react";
+import { requestPasswordReset } from "@/server-actions/password-reset";
+import {
+  ArrowRight,
+  Eye,
+  EyeOff,
+  Loader2,
+  AlertCircle,
+  MailCheck,
+} from "lucide-react";
 import { useState } from "react";
 
 const EASE = "ease-brand";
@@ -17,6 +25,36 @@ export default function LoginForm() {
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /**
+   * "When we are logging in there is no 'forgot your password?' option."
+   *
+   * The same panel, three states: signing in, asking for a reset link, and
+   * being told one is on its way. The email typed on one carries to the
+   * next, since it is the same address either way.
+   */
+  const [mode, setMode] = useState<"signin" | "reset" | "sent">("signin");
+
+  const switchTo = (next: "signin" | "reset") => {
+    setError(null);
+    setMode(next);
+  };
+
+  const handleReset = async () => {
+    setIsLoading(true);
+    setError(null);
+    try {
+      const { error } = await requestPasswordReset(email);
+      if (error) {
+        setError(error);
+        return;
+      }
+      setMode("sent");
+    } catch {
+      setError("That did not go through. Please try again.");
+    } finally {
+      setIsLoading(false);
+    }
+  };
 
   const handleLogin = async () => {
     setIsLoading(true);
@@ -42,10 +80,12 @@ export default function LoginForm() {
       </div>
 
       <h1 className="mt-6 font-heading text-[38px] font-bold leading-[1.05] tracking-[-0.03em] text-lyp-black">
-        Sign in
+        {mode === "signin" ? "Sign in" : "Reset password"}
       </h1>
       <p className="mt-3 font-body text-[14px] leading-relaxed text-[#6B5A5A]">
-        Use your admin credentials to open the console.
+        {mode === "signin"
+          ? "Use your admin credentials to open the console."
+          : "Enter the email you sign in with and we will send you a link to choose a new password."}
       </p>
 
       {error && (
@@ -63,6 +103,89 @@ export default function LoginForm() {
         </div>
       )}
 
+      {mode === "sent" && (
+        <div className="mt-9">
+          <div
+            role="status"
+            className="flex items-start gap-3 rounded-2xl border border-[#EFE6E6] bg-[#FBF8F8] px-4 py-3.5"
+          >
+            <MailCheck
+              strokeWidth={1.25}
+              className="mt-px h-4 w-4 flex-shrink-0 text-lyp-cherry"
+            />
+            <p className="font-body text-[13px] leading-snug text-[#4A3B3B]">
+              If {email.trim()} has a login, a reset link is on its way. It
+              can take a minute or two. Check your junk folder too.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => switchTo("signin")}
+            title="Go back to the sign in form"
+            className={`mt-6 font-body text-[13px] font-semibold text-lyp-cherry transition-opacity duration-500 ${EASE} hover:opacity-70`}
+          >
+            Back to sign in
+          </button>
+        </div>
+      )}
+
+      {mode === "reset" && (
+        <form
+          className="mt-9 space-y-6"
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleReset();
+          }}
+        >
+          <div>
+            <label htmlFor="reset-email" className={labelClasses}>
+              Email
+            </label>
+            <input
+              id="reset-email"
+              name="email"
+              type="email"
+              required
+              autoComplete="email"
+              disabled={isLoading}
+              className={inputClasses}
+              placeholder="you@lickyourphone.com"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={isLoading}
+            title={isLoading ? "Sending the link" : "Email me a link to choose a new password"}
+            className={`group mt-2 flex w-full items-center justify-between rounded-full bg-lyp-cherry py-2 pl-7 pr-2 font-body text-[14px] font-semibold tracking-wide text-lyp-white shadow-[0_10px_30px_-8px_rgba(178,38,38,0.45)] transition-all duration-500 ${EASE} hover:bg-[#c22e2e] hover:shadow-[0_14px_38px_-8px_rgba(178,38,38,0.55)] active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-60`}
+          >
+            <span>{isLoading ? "Sending" : "Send reset link"}</span>
+            <span
+              className={`flex h-10 w-10 items-center justify-center rounded-full bg-white/15 transition-transform duration-500 ${EASE} group-hover:translate-x-0.5 group-hover:scale-105`}
+            >
+              {isLoading ? (
+                <Loader2 strokeWidth={1.5} className="h-4 w-4 animate-spin" />
+              ) : (
+                <ArrowRight strokeWidth={1.5} className="h-4 w-4" />
+              )}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => switchTo("signin")}
+            disabled={isLoading}
+            title="Go back to the sign in form"
+            className={`font-body text-[13px] font-semibold text-lyp-cherry transition-opacity duration-500 ${EASE} hover:opacity-70 disabled:opacity-50`}
+          >
+            Back to sign in
+          </button>
+        </form>
+      )}
+
+      {mode === "signin" && (
       <form
         className="mt-9 space-y-6"
         onSubmit={(e) => {
@@ -119,6 +242,17 @@ export default function LoginForm() {
               )}
             </button>
           </div>
+          <div className="mt-2.5 flex justify-end">
+            <button
+              type="button"
+              onClick={() => switchTo("reset")}
+              disabled={isLoading}
+              title="Email me a link to choose a new password"
+              className={`font-body text-[12px] font-medium text-[#867474] underline-offset-4 transition-colors duration-500 ${EASE} hover:text-lyp-cherry hover:underline disabled:opacity-50`}
+            >
+              Forgot your password?
+            </button>
+          </div>
         </div>
 
         <button
@@ -139,6 +273,7 @@ export default function LoginForm() {
           </span>
         </button>
       </form>
+      )}
     </div>
   );
 }
