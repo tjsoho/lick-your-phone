@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import crypto from "crypto";
 import { dispatchNotification } from "@/lib/notification-service";
 import { sendProposalEmailToMake } from "@/lib/make-webhook";
+import { salesRepForProposal } from "@/lib/sales-rep";
 import { logAuditEvent } from "@/lib/audit-service";
 import { getAppUrl } from "@/lib/app-url";
 import { resolveSalesRepId } from "@/server-actions/team";
@@ -259,6 +260,8 @@ export const sendProposal = async (proposalId: string) => {
       portalUrl,
       // A draft going out for the first time was flipped to "sent" above.
       isResend: proposalData.status !== "draft",
+      // "For all of emails please always cc the sales rep."
+      salesRep: await salesRepForProposal(proposalId),
     });
 
     // Only now is a draft a sent proposal. It used to flip before the send,

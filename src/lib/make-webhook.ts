@@ -1,5 +1,6 @@
 import axios from "axios";
 import type { XeroRequestBlock } from "./xero-contact";
+import type { SalesRepContact } from "./sales-rep";
 
 /**
  * THE SIGNED CONTRACT, HANDED STRAIGHT TO MAKE.
@@ -15,6 +16,20 @@ import type { XeroRequestBlock } from "./xero-contact";
  */
 
 const MAKE_CONTRACT_WEBHOOK_URL = process.env.MAKE_CONTRACT_WEBHOOK_URL;
+
+/**
+ * WHO GETS A COPY.
+ *
+ * "For all of emails please always cc the sales rep."
+ *
+ * Every payload carries the same block under the same name, so each of
+ * Make's email steps reads one field. An empty address is sent as an empty
+ * string, and Make falls back to the shared inbox, so its cc line is never
+ * left with nothing in it.
+ */
+const salesRepBlock = (rep?: SalesRepContact | null) => ({
+  sales_rep: { name: rep?.name ?? "", email: rep?.email ?? "" },
+});
 
 /** Punctuation and case vary between the two systems; meaning does not. */
 const norm = (s: string) =>
@@ -88,6 +103,8 @@ export interface MakeContractInput {
    * client who already has one, and the step is then skipped.
    */
   xero?: XeroRequestBlock | null;
+  /** Copied in on the "client has signed" email. */
+  salesRep?: SalesRepContact | null;
   lineItems: Array<{
     serviceName: string;
     priceCents: number;
@@ -116,6 +133,7 @@ export function buildMakeContractPayload(input: MakeContractInput) {
     // Only present when there is something to ask for. Make's Xero step
     // runs on the presence of `xero.name` and is skipped without it.
     ...(input.xero ? { xero: input.xero } : {}),
+    ...salesRepBlock(input.salesRep),
     business_name: input.venueName || input.clientName,
     abn: input.abn ?? "",
     contact: {
@@ -234,6 +252,8 @@ export interface MakeOnboardingInput {
   totalCents?: number;
   contractLength?: string | null;
   lineItems?: Array<{ serviceName: string; priceCents: number; billing: string }>;
+  /** Copied in on the welcome, payment and sign-off emails. */
+  salesRep?: SalesRepContact | null;
 }
 
 export function buildMakeOnboardingPayload(input: MakeOnboardingInput) {
@@ -244,6 +264,7 @@ export function buildMakeOnboardingPayload(input: MakeOnboardingInput) {
 
   return {
     record_id: input.proposalId,
+    ...salesRepBlock(input.salesRep),
     business_name: input.businessName || input.clientName,
     contact: { first_name: first, last_name: last, email: input.clientEmail },
     venue_address: input.venueAddress,
@@ -355,12 +376,15 @@ export interface MakeProposalInput {
   portalUrl: string;
   /** False the first time it goes out, true every time after. */
   isResend: boolean;
+  /** Copied in on the proposal email. */
+  salesRep?: SalesRepContact | null;
 }
 
 export function buildMakeProposalPayload(input: MakeProposalInput) {
   const { first, last } = splitName(input.clientName);
   return {
     record_id: input.proposalId,
+    ...salesRepBlock(input.salesRep),
     business_name: input.businessName || input.clientName,
     contact: { first_name: first, last_name: last, email: input.clientEmail },
     portal_url: input.portalUrl,
@@ -476,6 +500,7 @@ export function buildMakeFollowUpPayload(input: MakeFollowUpInput) {
     business_name: input.businessName,
     contact: { first_name: first, last_name: last, email: input.clientEmail },
     rep: { name: input.repName, email: input.repEmail ?? "" },
+    ...salesRepBlock({ name: input.repName, email: input.repEmail ?? "" }),
     /** The display name is the rep's. The address is the shared inbox. */
     from_name: input.repName,
     from_email: FOLLOWUP_FROM_EMAIL,

@@ -8,6 +8,7 @@ import {
 import { logAuditEvent } from "./audit-service";
 import { getAppUrl } from "./app-url";
 import { prepareXeroRequest } from "./xero-contact";
+import { salesRepForProposal } from "./sales-rep";
 
 interface IntegrationContext {
   proposalId: string;
@@ -59,6 +60,9 @@ export async function onProposalSigned(ctx: IntegrationContext) {
     signerEmail: ctx.signerEmail,
   });
 
+  // Copied in on the "client has signed" email. Never throws.
+  const salesRep = await salesRepForProposal(ctx.proposalId);
+
   await Promise.allSettled([
     dispatchNotification("PROPOSAL_SIGNED", payload),
     logAuditEvent(ctx.proposalId, "PROPOSAL_SIGNED", payload),
@@ -77,6 +81,7 @@ export async function onProposalSigned(ctx: IntegrationContext) {
       intakeUrl: `${appUrl}/portal/${ctx.proposalId}`,
       lineItems: ctx.lineItems,
       xero,
+      salesRep,
     }),
   ]);
 }
@@ -114,6 +119,9 @@ export async function onIntakeCompleted(params: {
     assets: params.assets,
   };
 
+  // Copied in on the welcome, payment and sign-off emails. Never throws.
+  const salesRep = await salesRepForProposal(params.proposalId);
+
   await Promise.allSettled([
     dispatchNotification("INTAKE_COMPLETED", payload),
     logAuditEvent(params.proposalId, "INTAKE_COMPLETED", payload),
@@ -138,6 +146,7 @@ export async function onIntakeCompleted(params: {
       assets: params.assets,
       isEdit: params.isEdit,
       signOffUrl: `${appUrl}/admin/proposals/${params.proposalId}`,
+      salesRep,
     }),
   ]);
 }
@@ -172,6 +181,7 @@ export async function onProposalSignedOff(params: {
    * `onIntakeCompleted`, never carries it.
    */
   const responsesUrl = `${appUrl}/api/intake/${params.proposalToken}?allow_empty=1`;
+  const salesRep = await salesRepForProposal(params.proposalId);
 
   await Promise.allSettled([
     logAuditEvent(params.proposalId, "PROPOSAL_SIGNED_OFF", {
@@ -193,6 +203,7 @@ export async function onProposalSignedOff(params: {
       assets: params.assets,
       isEdit: false,
       notes: params.notes,
+      salesRep,
     }),
   ]);
 }
