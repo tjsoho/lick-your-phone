@@ -2,7 +2,7 @@
 
 import { createAdminClient, createClient } from "@/utils/server";
 import { revalidatePath } from "next/cache";
-import { renderTemplate, sanitiseEmailHtml } from "@/lib/email-template";
+import { renderTemplate, sanitiseEmailHtml, withEmailFont } from "@/lib/email-template";
 
 export interface EmailTemplate {
   id: string;
@@ -143,6 +143,6 @@ export async function previewEmailTemplate(input: {
 
   return {
     subject: renderTemplate(input.subject, sample).replace(/<[^>]*>/g, ""),
-    html: sanitiseEmailHtml(renderTemplate(input.bodyHtml, sample)),
+    html: withEmailFont(sanitiseEmailHtml(renderTemplate(input.bodyHtml, sample))),
   };
 }

@@ -20,7 +20,7 @@ import {
   nextBusinessDay,
   sydneyParts,
 } from "@/lib/business-days";
-import { renderTemplate, sanitiseEmailHtml } from "@/lib/email-template";
+import { renderTemplate, sanitiseEmailHtml, withEmailFont } from "@/lib/email-template";
 
 /**
  * The day counts, in one place.
@@ -569,7 +569,9 @@ export function renderFollowUpEmail(
   const subject = renderTemplate(template.subject, plain)
     .replace(/<[^>]*>/g, "")
     .trim();
-  const html = sanitiseEmailHtml(renderTemplate(template.body_html, escaped));
+  const html = withEmailFont(
+    sanitiseEmailHtml(renderTemplate(template.body_html, escaped)),
+  );
 
   const left = [...unresolvedPlaceholders(subject), ...unresolvedPlaceholders(html)];
   if (left.length) {

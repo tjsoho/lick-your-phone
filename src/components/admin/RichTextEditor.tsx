@@ -201,7 +201,9 @@ export default function RichTextEditor({
           document.execCommand("insertText", false, text);
           emit();
         }}
-        className="prose prose-sm max-w-none px-5 py-4 font-body text-[14px] leading-relaxed text-lyp-black outline-none [&_a]:text-lyp-cherry [&_a]:underline [&_h3]:mb-2 [&_h3]:mt-5 [&_h3]:text-[16px] [&_h3]:font-semibold [&_li]:mb-1 [&_ol]:list-decimal [&_ol]:pl-6 [&_p]:mb-3 [&_ul]:list-disc [&_ul]:pl-6"
+        // `email-body` shows the text in the font the email is sent in. See
+        // globals.css.
+        className="email-body max-w-none px-5 py-4 outline-none [&_a]:text-lyp-cherry [&_a]:underline [&_h1]:mb-2 [&_h1]:mt-5 [&_h2]:mb-2 [&_h2]:mt-5 [&_h3]:mb-2 [&_h3]:mt-5 [&_h4]:mb-2 [&_h4]:mt-5 [&_li]:mb-1 [&_ol]:list-decimal [&_ol]:pl-6 [&_p]:mb-3 [&_ul]:list-disc [&_ul]:pl-6"
         style={{ minHeight: "22rem" }}
       />
     </div>

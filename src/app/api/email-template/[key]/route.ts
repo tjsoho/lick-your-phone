@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/utils/server";
-import { renderTemplate, sanitiseEmailHtml } from "@/lib/email-template";
+import { renderTemplate, sanitiseEmailHtml, withEmailFont } from "@/lib/email-template";
 
 /**
  * WHAT MAKE ASKS FOR, JUST BEFORE IT SENDS.
@@ -68,7 +68,9 @@ export async function POST(
       audience: template.audience,
       // Plain text. A subject line with markup in it is a broken subject line.
       subject: renderTemplate(template.subject, lowered).replace(/<[^>]*>/g, ""),
-      html: sanitiseEmailHtml(renderTemplate(template.body_html, lowered)),
+      html: withEmailFont(
+        sanitiseEmailHtml(renderTemplate(template.body_html, lowered)),
+      ),
     },
     { status: 200, headers: { "Cache-Control": "no-store" } },
   );

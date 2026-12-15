@@ -223,7 +223,7 @@ export default function EmailTemplatesPanel({
               {/* The sanitised HTML, rendered by the same code the sending
                   route runs, so what is on screen is what arrives. */}
               <div
-                className="bg-lyp-white px-5 py-4 font-body text-[14px] leading-relaxed text-lyp-black [&_a]:text-lyp-cherry [&_a]:underline [&_li]:mb-1 [&_ol]:list-decimal [&_ol]:pl-6 [&_p]:mb-3 [&_ul]:list-disc [&_ul]:pl-6"
+                className="email-body bg-lyp-white px-5 py-4 [&_a]:text-lyp-cherry [&_a]:underline [&_h1]:mb-2 [&_h1]:mt-5 [&_h2]:mb-2 [&_h2]:mt-5 [&_h3]:mb-2 [&_h3]:mt-5 [&_h4]:mb-2 [&_h4]:mt-5 [&_li]:mb-1 [&_ol]:list-decimal [&_ol]:pl-6 [&_p]:mb-3 [&_ul]:list-disc [&_ul]:pl-6"
                 dangerouslySetInnerHTML={{ __html: preview.html }}
               />
             </div>

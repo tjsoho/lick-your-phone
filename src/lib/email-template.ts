@@ -123,3 +123,33 @@ export function sanitiseEmailHtml(html: string): string {
 
   return out;
 }
+
+/**
+ * ONE FONT, ON EVERY EMAIL, AND THE SAME ONE THE EDITOR SHOWS.
+ *
+ * "They have multiple fonts, but then fonts can't be edited from the bar."
+ *
+ * Seven of the eight emails were stored inside a wrapper that sets Arial.
+ * One was not, so it arrived in whatever the reader's mail app felt like.
+ * And the wrapper lived in the text the agency edits, so selecting all and
+ * typing over it would have taken the font away without anybody noticing.
+ *
+ * The font is applied here now, at the moment an email is put together, to
+ * every email, whatever is or is not in the stored text. The editor and the
+ * preview use the same stack through the `email-body` class in globals.css,
+ * so the three cannot drift apart.
+ */
+export const EMAIL_FONT_STACK = "Arial,Helvetica,sans-serif";
+
+const EMAIL_WRAPPER_STYLE = `font-family:${EMAIL_FONT_STACK};font-size:15px;line-height:1.6;color:#1a1a1a`;
+
+export function withEmailFont(html: string): string {
+  const body = html.trim();
+  // Already wrapped, by us or by the text as it was first written. Wrapping
+  // it twice would be harmless but untidy.
+  if (/^<div\b[^>]*\bstyle="[^"]*font-family:[^"]*"[^>]*>[\s\S]*<\/div>$/i.test(body)) {
+    return body;
+  }
+  return `<div style="${EMAIL_WRAPPER_STYLE}">${body}</div>`;
+}
+
