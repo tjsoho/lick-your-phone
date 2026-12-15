@@ -395,6 +395,39 @@ export default function ProposalWizard({
         ? "Create new version"
         : "Create Proposal";
 
+  /**
+   * "When I create new proposal, create new client, I can't choose who the
+   * sales rep is, it just assumes it is me."
+   *
+   * The dropdown used to sit only on the "choose a client" side of this
+   * step, so it vanished the moment the New Client form opened. It is one
+   * field now, shown on both sides. Only one side is ever on screen, so the
+   * id is still used once, and whatever is picked on either side is kept.
+   */
+  const salesRepField = salesReps.length > 0 && (
+    <div>
+      <label htmlFor="sales-rep" className={labelClasses}>
+        Sales Rep
+      </label>
+      <SelectShell>
+        <select
+          id="sales-rep"
+          value={salesRepId}
+          onChange={(e) => setSalesRepId(e.target.value)}
+          className={selectClasses}
+        >
+          <option value="">Choose a sales rep…</option>
+          {salesReps.map((rep) => (
+            <option key={rep.id} value={rep.id}>
+              {rep.label}
+            </option>
+          ))}
+        </select>
+      </SelectShell>
+      <p className={hintClasses}>Who looks after this proposal.</p>
+    </div>
+  );
+
   return (
     <div className="animate-rise overflow-hidden rounded-3xl border border-[#EFE6E6] bg-lyp-white">
       {/* ─────────────── Step rail ─────────────── */}
@@ -625,31 +658,7 @@ export default function ProposalWizard({
                     </button>
                   ))}
 
-                {salesReps.length > 0 && (
-                  <div>
-                    <label htmlFor="sales-rep" className={labelClasses}>
-                      Sales Rep
-                    </label>
-                    <SelectShell>
-                      <select
-                        id="sales-rep"
-                        value={salesRepId}
-                        onChange={(e) => setSalesRepId(e.target.value)}
-                        className={selectClasses}
-                      >
-                        <option value="">Choose a sales rep…</option>
-                        {salesReps.map((rep) => (
-                          <option key={rep.id} value={rep.id}>
-                            {rep.label}
-                          </option>
-                        ))}
-                      </select>
-                    </SelectShell>
-                    <p className={hintClasses}>
-                      Who looks after this proposal.
-                    </p>
-                  </div>
-                )}
+                {salesRepField}
 
                 <div className="flex items-center gap-4 pt-1">
                   <span className="h-px flex-1 bg-[#F1E8E8]" />
@@ -741,6 +750,7 @@ export default function ProposalWizard({
                     onChange={setNewClientLogo}
                     idPrefix="c-logo"
                   />
+                  {salesRepField}
                 </div>
 
                 <div className="mt-6 flex flex-wrap items-center gap-3">
