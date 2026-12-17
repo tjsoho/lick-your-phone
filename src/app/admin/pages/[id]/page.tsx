@@ -11,6 +11,7 @@ import type {
   AttachableService,
   OfferService,
 } from "@/components/admin/PageOfferPanel";
+import type { PlatformLogo } from "@/components/admin/ContentBlocksEditor";
 
 const EASE = "ease-brand";
 
@@ -29,6 +30,7 @@ export default async function EditPagePage({
       type: string | null;
       content: unknown;
       sequence: number | null;
+      placement?: "above" | "below" | null;
     }[]) ?? []
   ).sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0));
 
@@ -106,6 +108,14 @@ export default async function EditPagePage({
     }
   }
 
+  // THE PLATFORM LOGOS ALREADY IN USE.
+  // "For the Social Media Management services I want to add the logos, same
+  // as Meta Ads has." Meta's logos are a Logos block, so any service page can
+  // have them. The editor offers the ones already on other service slides as
+  // one-click choices, so nobody has to find the right file in the library.
+  // Client logos on content pages are left out: they are not platforms.
+  const platformLogos = await loadPlatformLogos(supabase);
+
   const attachableServices: AttachableService[] = catalogue.map((item) => ({
     id: item.id,
     name: item.name,
@@ -162,7 +172,54 @@ export default async function EditPagePage({
         serviceName={serviceName}
         offerService={offerService}
         attachableServices={attachableServices}
+        platformLogos={platformLogos}
       />
     </div>
   );
+}
+
+/**
+ * Every logo in a Logos block on a service page, one per platform.
+ *
+ * The same platform can sit on two pages as two different files (Instagram
+ * does today), so they are grouped by name and the file used most often wins.
+ * A logo with no name is grouped by its file instead.
+ */
+async function loadPlatformLogos(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+): Promise<PlatformLogo[]> {
+  const { data } = await supabase
+    .from("content_blocks")
+    .select("content, pages!inner ( service_id, sequence )")
+    .eq("type", "logos")
+    .not("pages.service_id", "is", null);
+
+  const groups = new Map<
+    string,
+    { alt: string; order: number; uses: Map<string, number> }
+  >();
+  let order = 0;
+  for (const row of (data ?? []) as { content: unknown }[]) {
+    if (!Array.isArray(row.content)) continue;
+    for (const item of row.content as { url?: string; alt?: string }[]) {
+      const url = item?.url?.trim();
+      if (!url) continue;
+      const alt = item.alt?.trim() ?? "";
+      const key = alt ? `name:${alt.toLowerCase()}` : `url:${url}`;
+      const group = groups.get(key) ?? {
+        alt,
+        order: order++,
+        uses: new Map<string, number>(),
+      };
+      group.uses.set(url, (group.uses.get(url) ?? 0) + 1);
+      groups.set(key, group);
+    }
+  }
+
+  return [...groups.values()]
+    .sort((a, b) => a.order - b.order)
+    .map((group) => {
+      const [url] = [...group.uses.entries()].sort((a, b) => b[1] - a[1])[0];
+      return { url, alt: group.alt };
+    });
 }

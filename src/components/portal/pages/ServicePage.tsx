@@ -475,6 +475,11 @@ export default function ServicePage({ service, page }: ServicePageProps) {
   const savingsCents = displayList - displayTarget;
 
   const { images, logos, textBlocks } = collectMedia(page);
+  // "When editing a page, how can I add the text on top of the inclusions?"
+  // Each text block says which side of what's included it sits on. Unset is
+  // below, which is where every block sat before the choice existed.
+  const blocksAbove = textBlocks.filter((b) => b.placement === "above");
+  const blocksBelow = textBlocks.filter((b) => b.placement !== "above");
   /**
    * LOGOS ARE NOT THE PICTURE ANY MORE.
    *
@@ -835,6 +840,18 @@ export default function ServicePage({ service, page }: ServicePageProps) {
               at the foot of the column on the picture's base line and nothing
               else in the spread moves. */}
           <div className="portal-scroll flex min-h-0 flex-1 flex-col justify-start max-lg:overflow-visible">
+            {/* Text the agency put above what's included. It moves the same
+                copy rather than adding any, so the column is no taller for
+                it: the gap it leaves below matches the one it had above. */}
+            {blocksAbove.length > 0 && (
+              <div className={inclusions.length > 0 ? "mb-6" : undefined}>
+                <ContentBlockRenderer
+                  blocks={blocksAbove}
+                  revealFrom={D_INDEX}
+                />
+              </div>
+            )}
+
             {inclusions.length > 0 && (
               <section>
                 <Reveal
@@ -945,10 +962,10 @@ export default function ServicePage({ service, page }: ServicePageProps) {
               </div>
             )}
 
-            {textBlocks.length > 0 && (
+            {blocksBelow.length > 0 && (
               <div className="mt-6">
                 <ContentBlockRenderer
-                  blocks={textBlocks}
+                  blocks={blocksBelow}
                   revealFrom={D_BLOCKS}
                 />
               </div>

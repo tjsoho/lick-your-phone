@@ -101,11 +101,18 @@ const imageListLabel = (t: string | null) =>
 
 interface LogoItem { url: string; alt: string; text?: string }
 
+/** A logo already used on a service slide, offered as a one-click choice. */
+export interface PlatformLogo { url: string; alt: string }
+
+/** Where a text block sits on a service slide. Null or missing is below. */
+type Placement = "above" | "below";
+
 interface Block {
   id: string;
   type: string | null;
   content: unknown;
   sequence: number | null;
+  placement?: Placement | null;
 }
 
 interface ContentBlocksEditorProps {
@@ -117,6 +124,120 @@ interface ContentBlocksEditorProps {
    * preview shows the typing rather than the last save.
    */
   onDraftChange?: (blocks: Block[]) => void;
+  /**
+   * A service slide draws its text beside what's included, so only there can
+   * a text block be put above or below it.
+   */
+  isServicePage?: boolean;
+  /** Logos already on other service slides. Service pages only. */
+  platformLogos?: PlatformLogo[];
+}
+
+/**
+ * The blocks a service slide draws in its text column, beside what's
+ * included. Pictures and logos go to the right or the foot, so they have no
+ * above or below.
+ */
+const TEXT_COLUMN_TYPES = ["heading", "subheading", "paragraph", "list", "results", "custom"];
+const isTextColumnType = (t: string | null) => TEXT_COLUMN_TYPES.includes(t ?? "");
+
+const asPlacement = (p: unknown): Placement => (p === "above" ? "above" : "below");
+
+/** Two logos are the same platform if they share a file or a name. */
+const sameLogo = (a: LogoItem, b: LogoItem) =>
+  a.url === b.url ||
+  (!!a.alt?.trim() && a.alt.trim().toLowerCase() === b.alt?.trim().toLowerCase());
+
+/**
+ * ABOVE OR BELOW WHAT'S INCLUDED.
+ *
+ * "When editing a page, how can I add the text on top of the inclusions?"
+ * Text on a service slide always sat under the list, and nothing said so. Two
+ * plain buttons, shown on the block itself, so the choice is in front of her
+ * rather than behind an Edit button.
+ */
+function PlacementChoice({ value, onChange, disabled = false }: { value: Placement; onChange: (v: Placement) => void; disabled?: boolean }) {
+  const options: { key: Placement; label: string }[] = [
+    { key: "above", label: "Above what\u2019s included" },
+    { key: "below", label: "Below what\u2019s included" },
+  ];
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="font-body text-[11.5px] text-[#867474]">Show this text</span>
+      <div role="radiogroup" aria-label="Where this text shows on the slide" className="inline-flex rounded-full border border-[#EFE6E6] bg-lyp-white p-0.5">
+        {options.map((o) => {
+          const active = value === o.key;
+          return (
+            <button
+              key={o.key}
+              type="button"
+              role="radio"
+              aria-checked={active}
+              disabled={disabled}
+              onClick={() => { if (!active) onChange(o.key); }}
+              title={o.key === "above" ? "Show this text above the list of what's included" : "Show this text below the list of what's included"}
+              className={`rounded-full px-3 py-1 font-body text-[11.5px] font-medium transition-colors duration-500 ${EASE} disabled:cursor-not-allowed disabled:opacity-50 ${
+                active ? "bg-lyp-cherry/[0.08] text-lyp-cherry" : "text-[#6B5A5A] hover:text-lyp-cherry"
+              }`}
+            >
+              {o.label}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * PLATFORM LOGOS, ONE CLICK EACH.
+ *
+ * "For the Social Media Management services I want to add the logos, same as
+ * Meta Ads has. How can we do it?" Meta's logos were always just a Logos
+ * block, but nothing on a service page said so. This lists the logos already
+ * on other service slides; a click puts one on this slide or takes it off.
+ */
+function PlatformLogosPicker({ logos, isOn, onToggle, disabled, note }: { logos: PlatformLogo[]; isOn: (l: PlatformLogo) => boolean; onToggle: (l: PlatformLogo) => void; disabled: boolean; note?: string }) {
+  return (
+    <div className="space-y-3 rounded-2xl border border-[#EFE6E6] bg-[#FBF8F8] p-4">
+      <div>
+        <p className={captionClasses}>Platform logos</p>
+        <p className="mt-1.5 font-body text-[12px] leading-relaxed text-[#6B5A5A]">
+          Click a logo to show it on this slide. Click it again to take it off.
+          They show small, the same as on Meta Digital Ads.
+        </p>
+      </div>
+      <div className="flex flex-wrap gap-2.5">
+        {logos.map((logo) => {
+          const on = isOn(logo);
+          const name = logo.alt || "Logo";
+          return (
+            <button
+              key={logo.url}
+              type="button"
+              aria-pressed={on}
+              disabled={disabled}
+              onClick={() => onToggle(logo)}
+              title={on ? `Take the ${name} logo off this slide` : `Show the ${name} logo on this slide`}
+              className={`inline-flex items-center gap-2.5 rounded-full border py-1.5 pl-1.5 pr-4 font-body text-[12.5px] font-medium transition-all duration-500 ${EASE} disabled:cursor-not-allowed disabled:opacity-50 ${
+                on
+                  ? "border-lyp-cherry/40 bg-lyp-cherry/[0.06] text-lyp-cherry"
+                  : "border-[#EFE6E6] bg-lyp-white text-[#6B5A5A] hover:border-lyp-cherry/25 hover:text-lyp-cherry"
+              }`}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={logo.url} alt="" className="h-7 w-7 flex-shrink-0 object-contain" />
+              {name}
+              {on && <Check strokeWidth={2} className="h-3.5 w-3.5" />}
+            </button>
+          );
+        })}
+      </div>
+      <p className="font-body text-[11px] leading-relaxed text-[#9C8C8C]">
+        {note ?? "Need a different logo? Press Add Block, choose Logos, then add it from the library."}
+      </p>
+    </div>
+  );
 }
 
 const ic =
@@ -448,11 +569,13 @@ function BlockPreview({ block, onAdd }: { block: Block; onAdd?: () => void }) {
   );
 }
 
-function BlockRow({ block, idx, total, onEdit, onDelete, onMove, onAddImage }: {
+function BlockRow({ block, idx, total, onEdit, onDelete, onMove, onAddImage, onPlace }: {
   block: Block; idx: number; total: number;
   onEdit: () => void; onDelete: () => void; onMove: (dir: "up" | "down") => void;
   /** Only for image-list blocks; opens the library and appends what is chosen. */
   onAddImage?: () => void;
+  /** Only for text blocks on a service page; moves it above or below what's included. */
+  onPlace?: (p: Placement) => void;
 }) {
   const iconButton =
     `rounded-full p-1.5 text-[#867474] transition-all duration-500 ${EASE} hover:text-lyp-cherry disabled:opacity-30 disabled:hover:text-[#867474]`;
@@ -513,6 +636,11 @@ function BlockRow({ block, idx, total, onEdit, onDelete, onMove, onAddImage }: {
           <span className="font-mono text-[11px] tabular-nums text-[#9C8C8C]">#{block.sequence}</span>
         </div>
         <BlockPreview block={block} onAdd={onAddImage} />
+        {onPlace && (
+          <div className="mt-2.5">
+            <PlacementChoice value={asPlacement(block.placement)} onChange={onPlace} />
+          </div>
+        )}
       </div>
       <div className={`flex items-center gap-0.5 opacity-0 transition-opacity duration-500 ${EASE} group-focus-within:opacity-100 group-hover:opacity-100`}>
         <button onClick={() => onMove("up")} disabled={idx === 0} className={iconButton} title="Move up" aria-label="Move block up"><ArrowUp strokeWidth={1.5} className="h-4 w-4" /></button>
@@ -526,7 +654,7 @@ function BlockRow({ block, idx, total, onEdit, onDelete, onMove, onAddImage }: {
 
 
 
-export function ContentBlocksEditor({ pageId, initialBlocks, onDraftChange }: ContentBlocksEditorProps) {
+export function ContentBlocksEditor({ pageId, initialBlocks, onDraftChange, isServicePage = false, platformLogos = [] }: ContentBlocksEditorProps) {
   const [blocks, setBlocks] = useState<Block[]>(initialBlocks);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editType, setEditType] = useState<BlockType>("paragraph");
@@ -537,6 +665,12 @@ export function ContentBlocksEditor({ pageId, initialBlocks, onDraftChange }: Co
   const [newType, setNewType] = useState<BlockType>("paragraph");
   const [newContent, setNewContent] = useState("");
   const [newLogos, setNewLogos] = useState<LogoItem[]>([]);
+  const [editPlacement, setEditPlacement] = useState<Placement>("below");
+  const [newPlacement, setNewPlacement] = useState<Placement>("below");
+
+  /** Placement is only saved where it means something: text on a service slide. */
+  const placementFor = (type: string | null, p: Placement): Placement | undefined =>
+    isServicePage && isTextColumnType(type) ? p : undefined;
 
   const getEditContent = (type: BlockType) =>
     isImageListType(type) ? editLogos : stringToContent(type, editContent);
@@ -551,7 +685,7 @@ export function ContentBlocksEditor({ pageId, initialBlocks, onDraftChange }: Co
     if (editingId) {
       draft = draft.map((b) =>
         b.id === editingId
-          ? { ...b, type: editType, content: getEditContent(editType) }
+          ? { ...b, type: editType, content: getEditContent(editType), placement: placementFor(editType, editPlacement) ?? b.placement }
           : b,
       );
     }
@@ -568,6 +702,7 @@ export function ContentBlocksEditor({ pageId, initialBlocks, onDraftChange }: Co
           type: newType,
           content: getNewContent(newType),
           sequence: maxSequence + 1,
+          placement: placementFor(newType, newPlacement) ?? null,
         },
       ];
     }
@@ -580,10 +715,12 @@ export function ContentBlocksEditor({ pageId, initialBlocks, onDraftChange }: Co
     editType,
     editContent,
     editLogos,
+    editPlacement,
     addingNew,
     newType,
     newContent,
     newLogos,
+    newPlacement,
   ]);
 
   useEffect(() => {
@@ -594,6 +731,7 @@ export function ContentBlocksEditor({ pageId, initialBlocks, onDraftChange }: Co
     setEditingId(block.id);
     const t = (block.type ?? "paragraph") as BlockType;
     setEditType(t);
+    setEditPlacement(asPlacement(block.placement));
     if (isImageListType(t) && Array.isArray(block.content)) {
       setEditLogos(block.content as LogoItem[]);
     } else {
@@ -605,7 +743,7 @@ export function ContentBlocksEditor({ pageId, initialBlocks, onDraftChange }: Co
   // The open block writes itself as you type; Done just closes the editor.
   const { status: blockStatus, markSaved: markBlockSaved } = useAutosave(
     editingId
-      ? { id: editingId, type: editType, content: getEditContent(editType) }
+      ? { id: editingId, type: editType, content: getEditContent(editType), placement: placementFor(editType, editPlacement) }
       : null,
     async (value) => {
       if (!value) return { error: null };
@@ -616,6 +754,7 @@ export function ContentBlocksEditor({ pageId, initialBlocks, onDraftChange }: Co
         type: value.type,
         content: value.content,
         sequence: existing?.sequence ?? 0,
+        placement: value.placement,
       });
       if (res.data) {
         setBlocks((prev) =>
@@ -634,6 +773,7 @@ export function ContentBlocksEditor({ pageId, initialBlocks, onDraftChange }: Co
       id: blockId, page_id: pageId, type: editType,
       content: getEditContent(editType),
       sequence: existing?.sequence ?? 0,
+      placement: placementFor(editType, editPlacement),
     });
     setSaving(false);
     if (res.error) { toast.error(res.error); return; }
@@ -651,13 +791,95 @@ export function ContentBlocksEditor({ pageId, initialBlocks, onDraftChange }: Co
     const res = await upsertContentBlock({
       page_id: pageId, type: newType,
       content: getNewContent(newType), sequence: nextSeq,
+      placement: placementFor(newType, newPlacement),
     });
     setSaving(false);
     if (res.error) { toast.error(res.error); return; }
     if (res.data) {
       toast.success("Block added");
       setBlocks((prev) => [...prev, res.data as Block]);
-      setNewContent(""); setNewLogos([]); setAddingNew(false);
+      setNewContent(""); setNewLogos([]); setNewPlacement("below"); setAddingNew(false);
+    }
+  };
+
+  /**
+   * MOVE A TEXT BLOCK ABOVE OR BELOW WHAT'S INCLUDED, FROM ITS OWN ROW.
+   * Saved there and then, and shown in the preview straight away.
+   */
+  const handlePlace = async (blockId: string, placement: Placement) => {
+    const block = blocks.find((b) => b.id === blockId);
+    if (!block) return;
+    const before = block.placement ?? null;
+    setBlocks((prev) => prev.map((b) => (b.id === blockId ? { ...b, placement } : b)));
+    const res = await upsertContentBlock({
+      id: block.id,
+      page_id: pageId,
+      type: block.type ?? "paragraph",
+      content: block.content,
+      sequence: block.sequence ?? 0,
+      placement,
+    });
+    if (res.error) {
+      setBlocks((prev) => prev.map((b) => (b.id === blockId ? { ...b, placement: before } : b)));
+      toast.error(res.error);
+    }
+  };
+
+  /* PLATFORM LOGOS. They live in the page's Logos block, the same block Meta
+     Digital Ads uses, so the Logos row above and these buttons always agree. */
+  const logosBlock = blocks.find((b) => b.type === "logos") ?? null;
+  const currentLogos: LogoItem[] =
+    logosBlock && Array.isArray(logosBlock.content) ? (logosBlock.content as LogoItem[]) : [];
+  const logosBlockOpen = !!logosBlock && editingId === logosBlock.id;
+  const [logoSaving, setLogoSaving] = useState(false);
+  const logoIsOn = (logo: PlatformLogo) => currentLogos.some((l) => sameLogo(l, logo));
+
+  const toggleLogo = async (logo: PlatformLogo) => {
+    if (logosBlockOpen || logoSaving) return;
+    const name = logo.alt || "Logo";
+    setLogoSaving(true);
+    try {
+      if (logoIsOn(logo)) {
+        if (!logosBlock) return;
+        const next = currentLogos.filter((l) => !sameLogo(l, logo));
+        if (next.length === 0) {
+          // Nothing left in it, so the empty block goes rather than sitting
+          // in the list saying "(no images yet)".
+          const res = await deleteContentBlock(logosBlock.id, pageId);
+          if (res.error) { toast.error(res.error); return; }
+          setBlocks((prev) => prev.filter((b) => b.id !== logosBlock.id));
+        } else {
+          const res = await upsertContentBlock({
+            id: logosBlock.id, page_id: pageId, type: "logos",
+            content: next, sequence: logosBlock.sequence ?? 0,
+          });
+          if (res.error) { toast.error(res.error); return; }
+          setBlocks((prev) => prev.map((b) => (b.id === logosBlock.id ? { ...b, content: next } : b)));
+        }
+        toast.success(`${name} logo taken off`);
+        return;
+      }
+
+      const item = { url: logo.url, alt: logo.alt };
+      if (logosBlock) {
+        const next = [...currentLogos, item];
+        const res = await upsertContentBlock({
+          id: logosBlock.id, page_id: pageId, type: "logos",
+          content: next, sequence: logosBlock.sequence ?? 0,
+        });
+        if (res.error) { toast.error(res.error); return; }
+        setBlocks((prev) => prev.map((b) => (b.id === logosBlock.id ? { ...b, content: next } : b)));
+      } else {
+        const nextSeq = blocks.length > 0 ? Math.max(...blocks.map((b) => b.sequence ?? 0)) + 1 : 0;
+        const res = await upsertContentBlock({
+          page_id: pageId, type: "logos", content: [item], sequence: nextSeq,
+        });
+        if (res.error) { toast.error(res.error); return; }
+        if (res.data) setBlocks((prev) => [...prev, res.data as Block]);
+      }
+      toast.success(`${name} logo added`);
+    } finally {
+      setLogoSaving(false);
     }
   };
 
@@ -833,6 +1055,9 @@ export function ContentBlocksEditor({ pageId, initialBlocks, onDraftChange }: Co
                     ? <ImageUploadEditor value={editContent} onChange={setEditContent} sizeHint={sizeHintFor(editType)} />
                     : <BlockTextarea type={editType} value={editContent} onChange={setEditContent} />
                   }
+                  {placementFor(editType, editPlacement) && (
+                    <PlacementChoice value={editPlacement} onChange={setEditPlacement} />
+                  )}
                   <div className="flex flex-wrap items-center gap-3">
                     <button onClick={() => handleSave(block.id)} disabled={saving}
                       title="Close this block. Changes save as you type"
@@ -853,6 +1078,11 @@ export function ContentBlocksEditor({ pageId, initialBlocks, onDraftChange }: Co
                     isImageListType(block.type)
                       ? () => setAddingToBlockId(block.id)
                       : undefined
+                  }
+                  onPlace={
+                    isServicePage && isTextColumnType(block.type)
+                      ? (p) => void handlePlace(block.id, p)
+                      : undefined
                   } />
               )
             )}
@@ -872,6 +1102,9 @@ export function ContentBlocksEditor({ pageId, initialBlocks, onDraftChange }: Co
             ? <ImageUploadEditor value={newContent} onChange={setNewContent} sizeHint={sizeHintFor(newType)} />
             : <BlockTextarea type={newType} value={newContent} onChange={setNewContent} />
           }
+          {placementFor(newType, newPlacement) && (
+            <PlacementChoice value={newPlacement} onChange={setNewPlacement} />
+          )}
           <div className="flex flex-wrap items-center gap-2.5">
             <button onClick={handleAdd} disabled={saving}
               title="Save this new block to the page"
@@ -881,7 +1114,7 @@ export function ContentBlocksEditor({ pageId, initialBlocks, onDraftChange }: Co
                 {saving ? <Loader2 strokeWidth={1.5} className="h-4 w-4 animate-spin" /> : <Plus strokeWidth={1.5} className="h-4 w-4" />}
               </span>
             </button>
-            <button onClick={() => { setAddingNew(false); setNewContent(""); setNewLogos([]); }}
+            <button onClick={() => { setAddingNew(false); setNewContent(""); setNewLogos([]); setNewPlacement("below"); }}
               title="Discard this new block"
               className={`group inline-flex items-center gap-3 rounded-full border border-[#EFE6E6] bg-lyp-white py-1.5 pl-6 pr-1.5 font-body text-[13px] font-semibold tracking-wide text-lyp-black transition-all duration-500 ${EASE} hover:border-lyp-cherry/25 hover:text-lyp-cherry active:scale-[0.985]`}>
               Cancel
@@ -891,6 +1124,16 @@ export function ContentBlocksEditor({ pageId, initialBlocks, onDraftChange }: Co
             </button>
           </div>
         </div>
+      )}
+
+      {isServicePage && platformLogos.length > 0 && (
+        <PlatformLogosPicker
+          logos={platformLogos}
+          isOn={logoIsOn}
+          onToggle={(logo) => void toggleLogo(logo)}
+          disabled={logosBlockOpen || logoSaving}
+          note={logosBlockOpen ? "Press Done on the open Logos block first." : undefined}
+        />
       )}
 
       {/* The library behind the plus on a collapsed image row. Several can be

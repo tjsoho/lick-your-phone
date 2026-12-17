@@ -56,7 +56,14 @@ export interface ContentBlock {
     | null;
   content: unknown;
   sequence: number | null;
+  /**
+   * Service slides only: whether this text block sits above or below what's
+   * included. Null or missing is below, where every block sat before.
+   */
+  placement?: BlockPlacement | null;
 }
+
+export type BlockPlacement = "above" | "below";
 
 export interface PageData {
   id: string;

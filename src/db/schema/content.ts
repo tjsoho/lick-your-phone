@@ -44,6 +44,11 @@ export const contentBlocks = pgTable('content_blocks', {
   type: contentBlockTypeEnum('type'),
   content: jsonb('content'),
   sequence: integer('sequence'),
+  /**
+   * Where a text block sits on a service slide: 'above' or 'below' what's
+   * included. Null is below, which is where every block sat before this.
+   */
+  placement: text('placement'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 })

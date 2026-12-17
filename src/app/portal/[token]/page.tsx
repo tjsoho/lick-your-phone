@@ -96,7 +96,7 @@ export default async function PortalPage({ params }: Props) {
     .from("pages")
     .select(
       `id, type, slug, title, sequence, service_id, visible, featured_image, image_position, layout, copy,
-       content_blocks ( id, type, content, sequence )`,
+       content_blocks ( id, type, content, sequence, placement )`,
     )
     .order("sequence", { ascending: true });
 
