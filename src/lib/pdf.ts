@@ -182,26 +182,6 @@ const s = StyleSheet.create({
     fontSize: 10.5,
     color: BLACK,
   },
-  /* The whole-of-contract figure. Present, exact, and plainly secondary. */
-  contractTotalRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "baseline",
-    marginTop: 10,
-    paddingTop: 6,
-    borderTopWidth: 0.5,
-    borderTopColor: "#E0E0E0",
-  },
-  contractTotalLabel: {
-    fontSize: 9.5,
-    color: "#555555",
-  },
-  contractTotalAmount: {
-    fontFamily: "Fira Sans",
-    fontWeight: 700,
-    fontSize: 9.5,
-    color: "#555555",
-  },
   totalsNote: {
     fontSize: 8,
     lineHeight: 1.5,
@@ -497,13 +477,6 @@ function createContractDocument(
   const dateStr = formatDate(input.signedAt);
   const totals = summariseTotals(input.lineItems);
 
-  /* The whole-of-contract figure is the caller's own — the same number stored
-     against the proposal — so the document and the agency's reporting can
-     never drift apart. It is only printed when it says something the two
-     figures above it do not: with nothing running past its first month it
-     would just repeat them. */
-  const showContractTotal = totals.spansMonths;
-
   return React.createElement(
     Document,
     null,
@@ -790,31 +763,6 @@ function createContractDocument(
                 "Total Payable (ex GST)",
               ),
               React.createElement(Text, { style: s.totalAmount }, "Nil"),
-            )
-          : null,
-
-        showContractTotal
-          ? React.createElement(
-              View,
-              { style: s.contractTotalRow },
-              React.createElement(
-                Text,
-                { style: s.contractTotalLabel },
-                "Total value over the full contract term (ex GST)",
-              ),
-              React.createElement(
-                Text,
-                { style: s.contractTotalAmount },
-                formatCents(input.totalCents),
-              ),
-            )
-          : null,
-
-        showContractTotal
-          ? React.createElement(
-              Text,
-              { style: s.totalsNote },
-              "Every monthly payment over the term set out above, plus any one-off payments. It is the value of this agreement across its whole term, not an amount due on signing: each monthly payment falls due in its own month.",
             )
           : null,
 
