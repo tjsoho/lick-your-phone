@@ -34,6 +34,8 @@ import ProposalInternalNotes from "@/components/admin/ProposalInternalNotes";
 import PortalLinkCell from "@/components/admin/PortalLinkCell";
 import ProposalDiscountTimer from "@/components/admin/ProposalDiscountTimer";
 import PinchCustomerCard from "@/components/admin/PinchCustomerCard";
+import DeleteClientButton from "@/components/admin/DeleteClientButton";
+import { clientDeleteBlock } from "@/lib/delete-rules";
 import type { PinchCustomerSummary } from "@/lib/pinch";
 
 const EASE = "ease-brand";
@@ -166,6 +168,8 @@ type Client = {
   pinch_payer_id?: string | null;
   pinch_payer_mode?: string | null;
   xero_contact_id?: string | null;
+  /** Set once a Xero contact has been asked for; one may be on its way. */
+  xero_request_token?: string | null;
   pinch_linked_at?: string | null;
   pinch_linked_by?: string | null;
   created_at: string;
@@ -736,10 +740,25 @@ export default function ClientDetailView({
     router.refresh();
   }
 
+  // Whether this client can be deleted, and what would go with them. The
+  // server action checks again on fresh data before anything is deleted.
+  const deleteBlock = clientDeleteBlock({
+    pinchPayerId: client.pinch_payer_id,
+    xeroContactId: client.xero_contact_id,
+    xeroRequestToken: client.xero_request_token,
+    proposals: (client.proposals ?? []).map((p) => ({
+      status: p.status,
+      signedAt: p.signed_at,
+      hasPayment: (p.payments?.length ?? 0) > 0,
+      hasDocument: (p.documents?.length ?? 0) > 0,
+      hasIntake: (p.intake_responses?.length ?? 0) > 0,
+    })),
+  });
+
   return (
     <div className="mx-auto max-w-[80rem]">
-      {/* Back link */}
-      <div className="animate-rise">
+      {/* Back link, and the quiet delete control opposite it */}
+      <div className="animate-rise flex flex-wrap items-center justify-between gap-3">
         <Link
           title="Back to the client list"
           href="/admin/clients"
@@ -751,6 +770,17 @@ export default function ClientDetailView({
           />
           Back to Clients
         </Link>
+
+        <DeleteClientButton
+          clientId={client.id}
+          name={client.name}
+          counts={{
+            proposals: client.proposals?.length ?? 0,
+            venues: client.venues?.length ?? 0,
+            contacts: client.contacts?.length ?? 0,
+          }}
+          blockReason={deleteBlock}
+        />
       </div>
 
       {/* Client Info */}

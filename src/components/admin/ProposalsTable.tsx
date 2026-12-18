@@ -14,6 +14,8 @@ import { cn } from "@/lib/utils";
 import AdminSearchField from "./AdminSearchField";
 import SendProposalButton from "./SendProposalButton";
 import PortalLinkButton from "./PortalLinkButton";
+import DeleteProposalButton from "./DeleteProposalButton";
+import { proposalDeleteBlock } from "@/lib/delete-rules";
 import ProposalStageBadges, {
   hasOnboarded,
   hasPaymentDetails,
@@ -519,6 +521,27 @@ export default function ProposalsTable({ rows }: { rows: ProposalRow[] }) {
                           >
                             <FilePlus2 strokeWidth={1.75} className={iconGlyph} />
                           </Link>
+                        )}
+
+                        {/* The bin only shows on a proposal that has never
+                            been signed. The server checks again, documents
+                            included, before anything goes. */}
+                        {proposalDeleteBlock({
+                          status: proposal.status,
+                          signedAt: proposal.signedAt,
+                          hasPayment: Boolean(proposal.paymentStatus),
+                          hasDocument: false,
+                          hasIntake: proposal.intakeCount > 0,
+                        }) === null && (
+                          <DeleteProposalButton
+                            variant="icon"
+                            proposalId={proposal.id}
+                            clientName={proposal.clientName}
+                            venueName={proposal.venueName}
+                            status={proposal.status}
+                            blockReason={null}
+                            className={iconAction}
+                          />
                         )}
                       </div>
                     </td>
