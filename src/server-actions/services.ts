@@ -29,7 +29,7 @@ export async function getService(slug: string) {
     const { data, error } = await supabase
       .from("services")
       .select(
-        "*, service_tiers(*), service_inclusions(*), service_client_obligations(*), service_disclaimers(*)",
+        "*, service_tiers(*), service_inclusions(*), service_client_obligations(*), service_disclaimers(*), pages(id, visible)",
       )
       .eq("slug", slug)
       .single();
@@ -88,6 +88,7 @@ export async function createService(data: {
   discount_window_hours?: number;
   price_display_period?: string;
   requires_other_service?: boolean;
+  required_service_ids?: string[] | null;
   sequence?: number;
 }) {
   try {
@@ -120,6 +121,7 @@ export async function updateService(
     discount_window_hours?: number;
     price_display_period?: string;
     requires_other_service?: boolean;
+    required_service_ids?: string[] | null;
     sequence?: number;
   },
 ) {
@@ -127,7 +129,9 @@ export async function updateService(
     const supabase = await createClient();
     const { data: result, error } = await supabase
       .from("services")
-      .update(data)
+      // updated_at has no trigger behind it, so it is only right if it is
+      // written here. Without it a service edited today still read July.
+      .update({ ...data, updated_at: new Date().toISOString() })
       .eq("id", id)
       .select()
       .single();
@@ -140,14 +144,115 @@ export async function updateService(
   }
 }
 
+/**
+ * What stands in the way of deleting a service, worked out before anyone is
+ * asked to confirm, so the question on screen is the right one.
+ *
+ * - `proposalCount`: signed proposals with this service on them. Those are
+ *   records of what a client agreed to, so the service can't be deleted, only
+ *   hidden from new proposals.
+ * - `intakeQuestions`: onboarding questions that only show to clients who buy
+ *   this service. Deleting it would leave them pointing at nothing.
+ */
+export async function getServiceDeleteCheck(id: string) {
+  try {
+    const supabase = await createClient();
+
+    const { data: lineItems, error: lineError } = await supabase
+      .from("proposal_line_items")
+      .select("proposal_id")
+      .eq("service_id", id);
+    if (lineError) throw lineError;
+
+    const { data: conditions, error: condError } = await supabase
+      .from("intake_conditions")
+      .select("intake_questions!question_id ( field_label )")
+      .eq("condition_service_id", id);
+    if (condError) throw condError;
+
+    const proposalCount = new Set(
+      (lineItems ?? []).map((row) => row.proposal_id as string),
+    ).size;
+    const intakeQuestions = Array.from(
+      new Set(
+        (conditions ?? [])
+          .map(
+            (row) =>
+              (row.intake_questions as unknown as { field_label: string } | null)
+                ?.field_label,
+          )
+          .filter((label): label is string => !!label),
+      ),
+    );
+
+    return { data: { proposalCount, intakeQuestions }, error: null };
+  } catch (error) {
+    return { data: null, error: (error as Error).message };
+  }
+}
+
+/**
+ * Deletes a service no signed proposal uses, with its tiers, lists, slide and
+ * that slide's per-proposal settings, all in one database transaction
+ * (`delete_unused_service`). It refuses, and changes nothing, if the service
+ * turns out to be in use.
+ */
 export async function deleteService(id: string) {
   try {
     const supabase = await createClient();
-    const { error } = await supabase.from("services").delete().eq("id", id);
+    const { error } = await supabase.rpc("delete_unused_service", {
+      p_service_id: id,
+    });
 
-    if (error) throw error;
+    if (error) {
+      if (error.message.includes("service_in_use")) {
+        return {
+          data: null,
+          error:
+            "This service is on a signed proposal, so it can't be deleted. Hide it from new proposals instead.",
+        };
+      }
+      if (error.message.includes("service_has_intake_conditions")) {
+        return {
+          data: null,
+          error:
+            "Some onboarding questions only show to clients who buy this service. Change those questions first, or hide the service instead.",
+        };
+      }
+      throw error;
+    }
+
     revalidatePath("/admin");
     return { data: true, error: null };
+  } catch (error) {
+    return { data: null, error: (error as Error).message };
+  }
+}
+
+/**
+ * Takes a service out of proposals, or puts it back, without deleting
+ * anything. It switches the service's slide off for every proposal, the same
+ * switch as on the Pages screen. Signed proposals keep their record of it.
+ */
+export async function setServiceHidden(id: string, hidden: boolean) {
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase
+      .from("pages")
+      .update({ visible: !hidden, updated_at: new Date().toISOString() })
+      .eq("service_id", id)
+      .select("id, visible");
+
+    if (error) throw error;
+    if (!data || data.length === 0) {
+      return {
+        data: null,
+        error: "This service has no slide in the proposal, so there is nothing to hide.",
+      };
+    }
+
+    revalidatePath("/admin");
+    return { data, error: null };
   } catch (error) {
     return { data: null, error: (error as Error).message };
   }

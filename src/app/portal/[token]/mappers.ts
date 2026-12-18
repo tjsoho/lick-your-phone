@@ -41,6 +41,7 @@ export function mapServices(
     discount_window_hours: s.discount_window_hours,
     price_display_period: s.price_display_period,
     requires_other_service: s.requires_other_service ?? false,
+    required_service_ids: s.required_service_ids ?? null,
     sequence: s.sequence,
     service_tiers: cast<ServiceTier>(s.service_tiers)
       .map(

@@ -65,7 +65,7 @@ export default async function EditPagePage({
     const { data: service } = await supabase
       .from("services")
       .select(
-        `id, slug, name, billing, target_price_cents, price_display_period,
+        `id, slug, name, billing, target_price_cents, price_display_period, discount_pct,
          service_tiers ( id, name, billing_cycle_months, target_price_cents, sequence )`,
       )
       .eq("id", serviceId)
@@ -81,6 +81,7 @@ export default async function EditPagePage({
         billing: service.billing,
         target_price_cents: service.target_price_cents ?? 0,
         price_display_period: service.price_display_period,
+        discount_pct: service.discount_pct ?? null,
         terms: (service.service_tiers ?? []).map((tier) => ({
           id: tier.id,
           name: tier.name,

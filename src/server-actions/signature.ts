@@ -17,6 +17,11 @@ import {
   isDiscountLive,
   payableCents,
 } from "@/lib/pricing";
+import {
+  joinWithOr,
+  namedRequirements,
+  requirementMet,
+} from "@/lib/service-requirements";
 
 function calculateMonthlyCents(
   targetCents: number,
@@ -86,12 +91,35 @@ export async function signProposal(input: SignProposalInput) {
     const { data: services, error: svcErr } = await supabase
       .from("services")
       .select(
-        "id, name, billing, term, billing_cycle_months, price_display_period, target_price_cents, discount_pct, service_tiers(id, name, target_price_cents, billing_cycle_months), service_inclusions(text, sequence)",
+        "id, name, billing, term, billing_cycle_months, price_display_period, target_price_cents, discount_pct, requires_other_service, required_service_ids, service_tiers(id, name, target_price_cents, billing_cycle_months), service_inclusions(text, sequence)",
       )
       .in("id", serviceIds);
 
     if (svcErr || !services) {
       return { error: "Failed to load service data." };
+    }
+
+    // 2a. A service that needs another one can't be signed for on its own.
+    //     The slide already stops this; this is the same rule, checked again
+    //     where it is binding.
+    const chosenById = Object.fromEntries(services.map((s) => [s.id, s]));
+    for (const svc of services) {
+      const others = serviceIds.filter((id) => id !== svc.id);
+      if (requirementMet(svc, others, chosenById)) continue;
+
+      const named = namedRequirements(svc);
+      let needed = "another service";
+      if (named.length > 0) {
+        const { data: neededRows } = await supabase
+          .from("services")
+          .select("name")
+          .in("id", named);
+        const names = (neededRows ?? []).map((row) => row.name as string);
+        if (names.length > 0) needed = joinWithOr(names);
+      }
+      return {
+        error: `${svc.name} can only be chosen together with ${needed}. Please add it, or remove ${svc.name}, and sign again.`,
+      };
     }
 
     // 2b. Price exactly as the portal showed it: full price unless the

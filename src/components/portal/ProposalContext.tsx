@@ -27,6 +27,7 @@ import {
   totalSelection,
   type SelectionTotals,
 } from "@/lib/selection-pricing";
+import { pruneUnmetRequirements } from "@/lib/service-requirements";
 
 /* ------------------------------------------------------------------ */
 /*  Types coming from the server component                            */
@@ -328,20 +329,13 @@ export function ProposalProvider({
       setSelections((prev) => {
         const exists = prev.find((s) => s.serviceId === serviceId);
         if (exists) {
-          const next = prev.filter((s) => s.serviceId !== serviceId);
-          // If we just removed a service, auto-remove any requiresOtherService items
-          // that no longer have a non-requires companion
-          const hasNonRequires = next.some((sel) => {
-            const svc = serviceMap[sel.serviceId];
-            return svc && !svc.requires_other_service;
-          });
-          if (!hasNonRequires) {
-            return next.filter((sel) => {
-              const svc = serviceMap[sel.serviceId];
-              return svc && !svc.requires_other_service;
-            });
-          }
-          return next;
+          // Removing a service also removes anything that only made sense
+          // with it: a service that needs another one goes when its last
+          // qualifying companion does.
+          return pruneUnmetRequirements(
+            prev.filter((s) => s.serviceId !== serviceId),
+            serviceMap,
+          );
         }
         return [...prev, { serviceId, tierId: null }];
       });
@@ -364,18 +358,10 @@ export function ProposalProvider({
   const deselectService = useCallback(
     (serviceId: string) => {
       setSelections((prev) => {
-        const next = prev.filter((s) => s.serviceId !== serviceId);
-        const hasNonRequires = next.some((sel) => {
-          const svc = serviceMap[sel.serviceId];
-          return svc && !svc.requires_other_service;
-        });
-        if (!hasNonRequires) {
-          return next.filter((sel) => {
-            const svc = serviceMap[sel.serviceId];
-            return svc && !svc.requires_other_service;
-          });
-        }
-        return next;
+        return pruneUnmetRequirements(
+          prev.filter((s) => s.serviceId !== serviceId),
+          serviceMap,
+        );
       });
     },
     [serviceMap],

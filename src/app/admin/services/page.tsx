@@ -55,7 +55,9 @@ function getPrice(service: {
 }
 
 export default async function ServicesPage() {
-  const { data: services, error } = await getServices();
+  const { data: services, error } = await getServices<
+    ServiceWithTiers & { pages?: { visible: boolean | null }[] }
+  >("*, service_tiers(*), pages(visible)");
 
   return (
     <div className="mx-auto max-w-[80rem]">
@@ -131,6 +133,14 @@ export default async function ServicesPage() {
                       >
                         {service.name}
                       </Link>
+                      {/* Hidden from proposals on the service's own page,
+                          as the safe alternative to deleting it. */}
+                      {(service.pages?.length ?? 0) > 0 &&
+                        service.pages!.every((p) => p.visible === false) && (
+                          <span className="ml-2 inline-block rounded-full bg-[#F2EDED] px-2 py-0.5 text-[10px] font-medium uppercase tracking-[0.14em] text-[#867474]">
+                            Hidden
+                          </span>
+                        )}
                     </td>
                     <td className="whitespace-nowrap px-5 py-3">
                       <span

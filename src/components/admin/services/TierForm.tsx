@@ -9,6 +9,10 @@ import { upsertTier } from "@/server-actions/service-tiers";
 import { cn } from "@/lib/utils";
 import { useAutosave } from "@/hooks/use-autosave";
 import SaveStatusBadge from "@/components/admin/SaveStatusBadge";
+import ClientPricePreview, {
+  priceFieldLabel,
+  type PricingContext,
+} from "./ClientPricePreview";
 
 interface TierFormData {
   name: string;
@@ -30,6 +34,8 @@ interface Tier {
 interface TierFormProps {
   serviceId: string;
   tier?: Tier;
+  /** The service's discount and cadence, so the preview matches the slide. */
+  pricing: PricingContext;
   onSuccess: () => void;
   onCancel: () => void;
 }
@@ -46,6 +52,7 @@ const errorClasses = "mt-1.5 font-body text-[11px] text-lyp-cherry";
 export default function TierForm({
   serviceId,
   tier,
+  pricing,
   onSuccess,
   onCancel,
 }: TierFormProps) {
@@ -152,7 +159,7 @@ export default function TierForm({
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>
           <label htmlFor="tier-price" className={labelClasses}>
-            Target Price (AUD)
+            {priceFieldLabel(pricing.discountPct)}
           </label>
           <input
             id="tier-price"
@@ -197,6 +204,17 @@ export default function TierForm({
           )}
         </div>
       </div>
+
+      {/* What the client sees for this term, worked out as it is typed. */}
+      <ClientPricePreview
+        cents={
+          Number.isFinite(Number(tierValues.target_price_dollars))
+            ? Math.round(Number(tierValues.target_price_dollars) * 100)
+            : null
+        }
+        pricing={pricing}
+        className="mt-0"
+      />
 
       <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2">
         {isEditing && <SaveStatusBadge status={autosaveStatus} />}

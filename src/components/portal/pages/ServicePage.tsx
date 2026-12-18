@@ -11,6 +11,11 @@ import {
 } from "../ProposalContext";
 import { cn } from "@/lib/utils";
 import { servicePeriod } from "@/lib/selection-pricing";
+import {
+  joinWithOr,
+  requiredServiceNames,
+  requirementMet,
+} from "@/lib/service-requirements";
 import ContentBlockRenderer, {
   IMAGE_RADIUS_LARGE,
   MAIN_IMAGE,
@@ -437,13 +442,18 @@ export default function ServicePage({ service, page }: ServicePageProps) {
     else toggleService(service.id);
   }
 
-  const hasOtherSelected = selections.some((sel) => {
-    const svc = serviceMap[sel.serviceId];
-    return svc && !svc.requires_other_service && sel.serviceId !== service.id;
-  });
-  const isDisabled =
-    proposal.status === "signed" ||
-    (service.requires_other_service && !hasOtherSelected);
+  // Whether what the client has chosen so far lets them choose this one. A
+  // service can name the services it needs; one that names none needs any
+  // other service. The same rule decides the basket and the signing.
+  const requirementOk = requirementMet(
+    service,
+    selections
+      .map((sel) => sel.serviceId)
+      .filter((id) => id !== service.id),
+    serviceMap,
+  );
+  const neededNames = requiredServiceNames(service, serviceMap);
+  const isDisabled = proposal.status === "signed" || !requirementOk;
 
   const displayTarget = service.target_price_cents;
   const displayList = listFromTarget(displayTarget, service.discount_pct);
@@ -1053,7 +1063,11 @@ export default function ServicePage({ service, page }: ServicePageProps) {
                   <p className="mt-2 max-w-[15rem] font-body text-[10px] leading-[1.4] text-lyp-white/75 [@media(min-height:950px)]:text-[11px]">
                     {proposal.status === "signed"
                       ? t("signedNote")
-                      : t("requiresOtherNote")}
+                      : neededNames.length > 0
+                        ? t("requiresNamedNote", {
+                            services: joinWithOr(neededNames),
+                          })
+                        : t("requiresOtherNote")}
                   </p>
                 )}
                 {/* Names the step, on a row that already exists — a line of
