@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Image from "next/image";
 import { Check } from "lucide-react";
 import {
@@ -454,6 +454,30 @@ export default function ServicePage({ service, page }: ServicePageProps) {
   );
   const neededNames = requiredServiceNames(service, serviceMap);
   const isDisabled = proposal.status === "signed" || !requirementOk;
+  // Locked because another service has to be chosen first, not because the
+  // proposal is signed.
+  const requirementLocked = proposal.status !== "signed" && !requirementOk;
+  const lockNote =
+    neededNames.length > 0
+      ? t("requiresNamedNote", { services: joinWithOr(neededNames) })
+      : t("requiresOtherNote");
+  // WHY THE CARDS ARE GREYED OUT, RIGHT ABOVE THEM.
+  //
+  // The note was 10px and squeezed between INVESTMENT and the term prompt, so
+  // a client saw faded cards and no reason. It now heads the cards' own
+  // column, in the stacked panel and the side by side one alike, and in the
+  // stacked one it takes the term prompt's line, which it replaces.
+  const withLockNote = (cards: ReactNode) =>
+    requirementLocked ? (
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <p className="font-body text-[13px] leading-tight text-lyp-white/90">
+          {lockNote}
+        </p>
+        {cards}
+      </div>
+    ) : (
+      cards
+    );
 
   const displayTarget = service.target_price_cents;
   const displayList = listFromTarget(displayTarget, service.discount_pct);
@@ -1074,25 +1098,22 @@ export default function ServicePage({ service, page }: ServicePageProps) {
                     })}
                   </p>
                 )}
-                {/* The lock note sits beside the price rather than under it,
-                    so a signed proposal costs the page no extra height. */}
-                {isDisabled && (
+                {/* The signed note sits beside the price rather than under
+                    it, so a signed proposal costs the page no extra height.
+                    A "needs another service first" note goes over the cards
+                    instead: see `withLockNote`. */}
+                {proposal.status === "signed" && (
                   <p className="mt-2 max-w-[15rem] font-body text-[10px] leading-[1.4] text-lyp-white/75 [@media(min-height:950px)]:text-[11px]">
-                    {proposal.status === "signed"
-                      ? t("signedNote")
-                      : neededNames.length > 0
-                        ? t("requiresNamedNote", {
-                            services: joinWithOr(neededNames),
-                          })
-                        : t("requiresOtherNote")}
+                    {t("signedNote")}
                   </p>
                 )}
                 {/* Names the step, on a row that already exists — a line of
                     its own would cost the slide 24px it does not have at
                     1280x720 with the basket open. `whitespace-nowrap` so a
                     longer wording pushes itself onto its own line rather than
-                    breaking mid-phrase. */}
-                {stackOffer && (
+                    breaking mid-phrase. Left out while the cards are locked:
+                    the note over them says what to do instead. */}
+                {stackOffer && !requirementLocked && (
                   <p className="whitespace-nowrap font-heading text-[10px] font-semibold uppercase tracking-[0.14em] text-lyp-white/65 [@media(min-height:950px)]:text-[11px]">
                     {g("serviceChooseTerm")}
                   </p>
@@ -1103,7 +1124,7 @@ export default function ServicePage({ service, page }: ServicePageProps) {
                   with a single price shows one card, in the same language —
                   including a complimentary one, where the card reads
                   "Complimentary" where a price would be. */}
-              {hasTiers && !isInKind && !costsNothing ? (
+              {withLockNote(hasTiers && !isInKind && !costsNothing ? (
                 <div
                   className={cn(
                     "grid flex-1 gap-2.5",
@@ -1253,7 +1274,7 @@ export default function ServicePage({ service, page }: ServicePageProps) {
                 </div>
               ) : (
                 singleOfferCard
-              )}
+              ))}
 
             </div>
 

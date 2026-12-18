@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { getServices } from "@/server-actions/services";
-import { formatCents } from "@/lib/format";
+import { discountedCents, fullPriceCents } from "@/lib/pricing";
 import { cn } from "@/lib/utils";
 import { AlertCircle, Package, Plus } from "lucide-react";
 
@@ -29,12 +29,42 @@ function getBillingLabel(billing: string) {
   }
 }
 
+/** Whole dollars, the way the client's slide rounds a price. */
+const wholeDollars = (cents: number) =>
+  new Intl.NumberFormat("en-AU", {
+    style: "currency",
+    currency: "AUD",
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0,
+  }).format(cents / 100);
+
+/**
+ * The price clients see, plus the offer price when a standing discount is set.
+ *
+ * The stored price is the OFFER price whenever the service has a standing
+ * discount. Clients see the full price worked out from it unless the
+ * proposal's offer timer is running, so that is the figure shown first. Same
+ * sums as ClientPricePreview on the service form.
+ */
 function getPrice(service: {
   billing: string;
   target_price_cents?: number;
+  discount_pct?: number | null;
   service_tiers?: { target_price_cents: number }[];
-}) {
-  if (service.billing === "in_kind") return "Paid in kind";
+}): { main: string; offer: string | null } {
+  if (service.billing === "in_kind") return { main: "Paid in kind", offer: null };
+
+  const pct = service.discount_pct ?? null;
+  const priced = (stored: number, suffix: string) => {
+    const full = fullPriceCents(stored, pct);
+    return {
+      main: `${wholeDollars(full)}${suffix}`,
+      offer:
+        pct != null && pct > 0 && pct < 1
+          ? `Offer ${wholeDollars(discountedCents(full, pct))}${suffix}`
+          : null,
+    };
+  };
 
   if (
     service.billing === "recurring_monthly" &&
@@ -44,14 +74,15 @@ function getPrice(service: {
     const lowestTierPrice = Math.min(
       ...service.service_tiers.map((t) => t.target_price_cents),
     );
-    return `From ${formatCents(lowestTierPrice)}/wk`;
+    const { main, offer } = priced(lowestTierPrice, "/wk");
+    return { main: `From ${main}`, offer };
   }
 
   if (service.target_price_cents != null) {
-    return formatCents(service.target_price_cents);
+    return priced(service.target_price_cents, "");
   }
 
-  return "—";
+  return { main: "—", offer: null };
 }
 
 export default async function ServicesPage() {
@@ -154,7 +185,19 @@ export default async function ServicesPage() {
                       </span>
                     </td>
                     <td className="whitespace-nowrap px-5 py-3 font-medium tabular-nums text-lyp-black">
-                      {getPrice(service)}
+                      {(() => {
+                        const price = getPrice(service);
+                        return (
+                          <>
+                            {price.main}
+                            {price.offer && (
+                              <span className="mt-0.5 block text-[11px] font-normal text-[#867474]">
+                                {price.offer}
+                              </span>
+                            )}
+                          </>
+                        );
+                      })()}
                     </td>
                     <td className="whitespace-nowrap px-5 py-3 tabular-nums text-[#6B5A5A]">
                       {service.discount_pct != null

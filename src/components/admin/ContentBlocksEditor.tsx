@@ -176,7 +176,7 @@ function PlacementChoice({ value, onChange, disabled = false }: { value: Placeme
               disabled={disabled}
               onClick={() => { if (!active) onChange(o.key); }}
               title={o.key === "above" ? "Show this text above the list of what's included" : "Show this text below the list of what's included"}
-              className={`rounded-full px-3 py-1 font-body text-[11.5px] font-medium transition-colors duration-500 ${EASE} disabled:cursor-not-allowed disabled:opacity-50 ${
+              className={`whitespace-nowrap rounded-full px-3 py-1 font-body text-[11.5px] font-medium transition-colors duration-500 ${EASE} disabled:cursor-not-allowed disabled:opacity-50 ${
                 active ? "bg-lyp-cherry/[0.08] text-lyp-cherry" : "text-[#6B5A5A] hover:text-lyp-cherry"
               }`}
             >
@@ -187,6 +187,15 @@ function PlacementChoice({ value, onChange, disabled = false }: { value: Placeme
       </div>
     </div>
   );
+}
+
+/**
+ * The name on a logo button. Stored names are kept as they are; only the
+ * spelling on screen is fixed, so "Tiktok" reads as the brand writes it.
+ */
+function logoDisplayName(alt: string | null | undefined): string {
+  const name = alt?.trim() || "Logo";
+  return name.toLowerCase() === "tiktok" ? "TikTok" : name;
 }
 
 /**
@@ -210,7 +219,7 @@ function PlatformLogosPicker({ logos, isOn, onToggle, disabled, note }: { logos:
       <div className="flex flex-wrap gap-2.5">
         {logos.map((logo) => {
           const on = isOn(logo);
-          const name = logo.alt || "Logo";
+          const name = logoDisplayName(logo.alt);
           return (
             <button
               key={logo.url}
@@ -1009,6 +1018,14 @@ export function ContentBlocksEditor({ pageId, initialBlocks, onDraftChange, isSe
           </span>
         </button>
       </div>
+
+      {/* With no text block yet there is nothing to show the Above or Below
+          choice on, so say where it comes from. */}
+      {isServicePage && (
+        <p className="-mt-2 font-body text-[11.5px] leading-relaxed text-[#9C8C8C]">
+          Add a Paragraph block, then choose Above or Below what&rsquo;s included.
+        </p>
+      )}
 
       {blocks.length === 0 && !addingNew && (
         <div className="px-8 py-10 text-center">

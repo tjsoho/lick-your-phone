@@ -16,10 +16,20 @@ export default async function EditServicePage({
   if (error || !service) return notFound();
 
   // Every other service, for "which service does this one need".
-  const { data: allServices } = await getServices<{ id: string; name: string }>(
-    "id, name",
-  );
-  const otherServices = allServices.filter((other) => other.id !== service.id);
+  const { data: allServices } = await getServices<{
+    id: string;
+    name: string;
+    pages?: { visible: boolean | null }[];
+  }>("id, name, pages(visible)");
+  // "Hidden" by the same rule as the badge on the services list.
+  const otherServices = allServices
+    .filter((other) => other.id !== service.id)
+    .map(({ id, name, pages }) => ({
+      id,
+      name,
+      hidden:
+        (pages?.length ?? 0) > 0 && pages!.every((p) => p.visible === false),
+    }));
 
   return (
     <div className="mx-auto max-w-[80rem]">

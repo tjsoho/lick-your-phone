@@ -1,9 +1,12 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { Loader2, X } from "lucide-react";
 
 const EASE = "ease-brand";
+
+const noopSubscribe = () => () => {};
 
 type Props = {
   open: boolean;
@@ -37,6 +40,12 @@ export default function ConfirmDialog({
   onClose,
 }: Props) {
   const cancelRef = useRef<HTMLButtonElement>(null);
+  // True only in the browser, so the portal never runs on the server.
+  const mounted = useSyncExternalStore(
+    noopSubscribe,
+    () => true,
+    () => false,
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -48,9 +57,11 @@ export default function ConfirmDialog({
     return () => window.removeEventListener("keydown", onKey);
   }, [open, busy, onClose]);
 
-  if (!open) return null;
+  if (!open || !mounted) return null;
 
-  return (
+  // Rendered on document.body, so a sticky table cell or any other stacking
+  // context around the button cannot paint over the box.
+  return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6"
       role="alertdialog"
@@ -118,6 +129,7 @@ export default function ConfirmDialog({
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

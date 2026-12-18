@@ -19,7 +19,7 @@ export default function ServiceEditor({
   otherServices,
 }: {
   service: ServiceFormService;
-  otherServices: { id: string; name: string }[];
+  otherServices: { id: string; name: string; hidden?: boolean }[];
 }) {
   const [pricing, setPricing] = useState<PricingContext>({
     discountPct: service.discount_pct ?? null,

@@ -72,8 +72,11 @@ interface ServiceFormProps {
     service_client_obligations?: { text: string; sequence: number }[];
     service_disclaimers?: { text: string; sequence: number }[];
   };
-  /** Every other service, for "which service does this one need". */
-  otherServices?: { id: string; name: string }[];
+  /**
+   * Every other service, for "which service does this one need". `hidden` is
+   * true when its slide is hidden, the same rule as the services list badge.
+   */
+  otherServices?: { id: string; name: string; hidden?: boolean }[];
   /** Told whenever the discount, billing or cadence changes, for the tiers. */
   onPricingChange?: (pricing: PricingContext) => void;
   /** How many terms (tiers) the service has. Their prices replace this one. */
@@ -712,6 +715,11 @@ export default function ServiceForm({
                         className={`h-4 w-4 rounded border-[#E4D8D8] text-lyp-cherry transition-all duration-500 ${EASE} focus:ring-2 focus:ring-lyp-cherry/30 focus:ring-offset-0`}
                       />
                       {other.name}
+                      {other.hidden && (
+                        <span className="inline-block rounded-full bg-[#F2EDED] px-2 py-0.5 text-[10px] font-medium uppercase tracking-[0.14em] text-[#867474]">
+                          Hidden
+                        </span>
+                      )}
                     </label>
                   ))}
                 </div>
@@ -800,7 +808,7 @@ export default function ServiceForm({
         >
           <p className="font-body text-[12.5px] leading-relaxed text-[#6B5A5A]">
             {hidden
-              ? "Hidden. This service does not appear in proposals that are not signed yet."
+              ? "Hidden. It no longer appears in new proposals. A proposal that has switched it on itself still shows it."
               : "Shown in proposals."}
           </p>
           <button
@@ -896,6 +904,11 @@ export default function ServiceForm({
                           <li key={label}>{label}</li>
                         ))}
                       </ul>
+                      {/* Only when nothing else stands in the way: with a
+                          proposal still on it, changing the questions would
+                          not be enough to let the delete through. */}
+                      {deletePanel.proposalCount === 0 &&
+                        deletePanel.unsignedProposalCount === 0 && (
                       <p className="mt-1.5">
                         Change{" "}
                         {deletePanel.intakeQuestions.length === 1
@@ -910,6 +923,7 @@ export default function ServiceForm({
                         </Link>{" "}
                         first if you still want to delete the service.
                       </p>
+                        )}
                     </div>
                   )}
                   <p>

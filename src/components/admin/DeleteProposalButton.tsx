@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
 import { Trash2 } from "lucide-react";
 import { deleteProposal } from "@/server-actions/delete-records";
+import { PROPOSAL_LOCKED_REASON } from "@/lib/delete-rules";
 import ConfirmDialog from "./ConfirmDialog";
 
 const EASE = "ease-brand";
@@ -50,8 +51,15 @@ export default function DeleteProposalButton({
       : clientName
     : "this client";
 
+  // A signed proposal is changed by starting its next version. That button
+  // is on the proposal page for every status except "superseded".
   const lines = blockReason
-    ? [blockReason]
+    ? [
+        blockReason,
+        ...(blockReason === PROPOSAL_LOCKED_REASON && status !== "superseded"
+          ? ["To change it, use Create new version on the proposal."]
+          : []),
+      ]
     : [
         `This deletes the proposal for ${who}.`,
         ...(status === "sent"

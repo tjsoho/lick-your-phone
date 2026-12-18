@@ -7,10 +7,17 @@ const EASE = "ease-brand";
 
 export default async function NewServicePage() {
   // Every existing service, for "which service does this one need".
-  const { data: otherServices } = await getServices<{
+  const { data: services } = await getServices<{
     id: string;
     name: string;
-  }>("id, name");
+    pages?: { visible: boolean | null }[];
+  }>("id, name, pages(visible)");
+  // "Hidden" by the same rule as the badge on the services list.
+  const otherServices = services.map(({ id, name, pages }) => ({
+    id,
+    name,
+    hidden: (pages?.length ?? 0) > 0 && pages!.every((p) => p.visible === false),
+  }));
 
   return (
     <div className="mx-auto max-w-[80rem]">

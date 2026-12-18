@@ -16,7 +16,6 @@ import {
   reorderTiers,
 } from "@/server-actions/service-tiers";
 import { formatCents } from "@/lib/format";
-import { cn } from "@/lib/utils";
 import TierForm from "./TierForm";
 import {
   clientPriceShort,
@@ -44,8 +43,8 @@ interface ServiceTiersSectionProps {
 
 const EASE = "ease-brand";
 
-const thClasses =
-  "whitespace-nowrap px-4 py-3 text-left font-body text-[9px] font-medium uppercase tracking-[0.2em] text-[#867474]";
+const labelClasses =
+  "whitespace-nowrap font-body text-[9px] font-medium uppercase tracking-[0.2em] text-[#867474]";
 
 const iconButtonClasses = `flex h-7 w-7 items-center justify-center rounded-full border border-transparent text-[#867474] transition-all duration-500 ${EASE} hover:border-lyp-cherry/15 hover:bg-lyp-cherry/[0.04] hover:text-lyp-cherry disabled:cursor-not-allowed disabled:border-transparent disabled:bg-transparent disabled:text-[#E4D8D8]`;
 
@@ -167,107 +166,91 @@ export default function ServiceTiersSection({
           </button>
         </div>
       ) : (
-        <div className="mt-5 overflow-hidden rounded-2xl border border-[#EFE6E6]">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left font-body text-[12.5px]">
-              <thead>
-                <tr className="border-b border-[#F1E8E8]">
-                  <th className={thClasses}>Sequence</th>
-                  <th className={thClasses}>Name</th>
-                  <th className={thClasses}>Slug</th>
-                  <th className={thClasses}>
+        // One compact row per tier rather than a table: the card is only
+        // about 300px wide beside the form, and a seven-column table made
+        // "Clients see" and the edit buttons scroll out of sight. Slug is
+        // edited in the tier form, and the arrows still set the order.
+        <ul className="mt-5 overflow-hidden rounded-2xl border border-[#EFE6E6] font-body">
+          {tiers.map((tier, index) => (
+            <li
+              key={tier.id}
+              className={`border-b border-[#F7F1F1] px-4 py-3 transition-colors duration-500 last:border-0 ${EASE} hover:bg-[#FBF8F8]`}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 pt-1">
+                  <p className="truncate text-[12.5px] font-medium text-lyp-black">
+                    {tier.name}
+                  </p>
+                  <p className="mt-0.5 text-[11px] tabular-nums text-[#867474]">
+                    {tier.billing_cycle_months}{" "}
+                    {tier.billing_cycle_months === 1 ? "month" : "months"}
+                  </p>
+                </div>
+                <div className="flex flex-shrink-0 items-center">
+                  <button
+                    type="button"
+                    onClick={() => handleMove(index, "up")}
+                    disabled={index === 0}
+                    aria-label={`Move ${tier.name} up`}
+                    title={`Move ${tier.name} up the list`}
+                    className={iconButtonClasses}
+                  >
+                    <ChevronUp strokeWidth={1.5} className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleMove(index, "down")}
+                    disabled={index === tiers.length - 1}
+                    aria-label={`Move ${tier.name} down`}
+                    title={`Move ${tier.name} down the list`}
+                    className={iconButtonClasses}
+                  >
+                    <ChevronDown strokeWidth={1.5} className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingTier(tier);
+                      setIsModalOpen(true);
+                    }}
+                    className={iconButtonClasses}
+                    aria-label={`Edit tier ${tier.name}`}
+                    title="Edit tier"
+                  >
+                    <Pencil strokeWidth={1.5} className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDelete(tier.id, tier.name)}
+                    className={iconButtonClasses}
+                    aria-label={`Delete tier ${tier.name}`}
+                    title="Delete tier"
+                  >
+                    <Trash2 strokeWidth={1.5} className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+              <dl className="mt-2 grid grid-cols-2 gap-3">
+                <div className="min-w-0">
+                  <dt className={labelClasses}>
                     {hasStandingDiscount(pricing.discountPct)
                       ? "Offer price"
                       : "Price"}
-                  </th>
-                  <th className={thClasses}>Clients see</th>
-                  <th className={thClasses}>Billing Cycle</th>
-                  <th className={cn(thClasses, "text-right")}>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {tiers.map((tier, index) => (
-                  <tr
-                    key={tier.id}
-                    className={`border-b border-[#F7F1F1] transition-colors duration-500 last:border-0 ${EASE} hover:bg-[#FBF8F8]`}
-                  >
-                    <td className="whitespace-nowrap px-4 py-3">
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => handleMove(index, "up")}
-                          disabled={index === 0}
-                          aria-label={`Move ${tier.name} up`}
-                          title={`Move ${tier.name} up the list`}
-                          className={iconButtonClasses}
-                        >
-                          <ChevronUp strokeWidth={1.5} className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleMove(index, "down")}
-                          disabled={index === tiers.length - 1}
-                          aria-label={`Move ${tier.name} down`}
-                          title={`Move ${tier.name} down the list`}
-                          className={iconButtonClasses}
-                        >
-                          <ChevronDown
-                            strokeWidth={1.5}
-                            className="h-3.5 w-3.5"
-                          />
-                        </button>
-                        <span className="ml-1 font-mono text-[11px] tabular-nums text-[#867474]">
-                          {tier.sequence}
-                        </span>
-                      </div>
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 font-medium text-lyp-black">
-                      {tier.name}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 font-mono text-[11px] text-[#867474]">
-                      {tier.slug}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 font-medium tabular-nums text-lyp-black">
-                      {formatCents(tier.target_price_cents)}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 font-medium tabular-nums text-lyp-cherry">
-                      {clientPriceShort(tier.target_price_cents, pricing)}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 tabular-nums text-[#6B5A5A]">
-                      {tier.billing_cycle_months}{" "}
-                      {tier.billing_cycle_months === 1 ? "month" : "months"}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3">
-                      <div className="flex items-center justify-end gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingTier(tier);
-                            setIsModalOpen(true);
-                          }}
-                          className={iconButtonClasses}
-                          aria-label={`Edit tier ${tier.name}`}
-                          title="Edit tier"
-                        >
-                          <Pencil strokeWidth={1.5} className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDelete(tier.id, tier.name)}
-                          className={iconButtonClasses}
-                          aria-label={`Delete tier ${tier.name}`}
-                          title="Delete tier"
-                        >
-                          <Trash2 strokeWidth={1.5} className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+                  </dt>
+                  <dd className="mt-0.5 text-[12.5px] font-medium tabular-nums text-lyp-black">
+                    {formatCents(tier.target_price_cents)}
+                  </dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className={labelClasses}>Clients see</dt>
+                  <dd className="mt-0.5 text-[12.5px] font-medium tabular-nums text-lyp-cherry">
+                    {clientPriceShort(tier.target_price_cents, pricing)}
+                  </dd>
+                </div>
+              </dl>
+            </li>
+          ))}
+        </ul>
       )}
 
       {isModalOpen && (
