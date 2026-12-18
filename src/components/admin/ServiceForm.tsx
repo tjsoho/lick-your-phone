@@ -931,7 +931,7 @@ export default function ServiceForm({
                       ? "It has no slide, so it does not appear in proposals anyway."
                       : hidden
                       ? "It is already hidden, so it does not appear in new proposals."
-                      : "You can hide it instead. It stops appearing in proposals that are not signed yet, and signed proposals keep their record of it. You can show it again at any time."}
+                      : "You can hide it instead. It stops appearing in new proposals, and signed proposals keep their record of it. You can show it again at any time."}
                   </p>
                 </div>
                 <div className="mt-5 flex flex-wrap items-center justify-end gap-2.5">

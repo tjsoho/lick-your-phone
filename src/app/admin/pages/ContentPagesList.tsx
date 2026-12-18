@@ -162,8 +162,19 @@ export function ContentPagesList({ initialPages }: ContentPagesListProps) {
     if (res.error) {
       toast.error(res.error);
     } else if (res.data) {
-      toast.success("Page created");
-      setPages((prev) => [...prev, res.data as PageItem]);
+      toast.success("Page created. It is hidden until you switch it on.");
+      // The new page lands before Summary, so the pages after it move down.
+      const added = res.data as PageItem;
+      setPages((prev) =>
+        [
+          ...prev.map((p) =>
+            (p.sequence ?? 0) >= (added.sequence ?? 0)
+              ? { ...p, sequence: (p.sequence ?? 0) + 1 }
+              : p,
+          ),
+          added,
+        ].sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0)),
+      );
       setNewForm({ title: "", slug: "", type: "content" });
       setAddingNew(false);
     }

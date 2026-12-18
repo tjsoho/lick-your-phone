@@ -68,16 +68,49 @@ export async function createPage(fields: {
   try {
     const supabase = await createClient();
 
-    // pages.sequence is not null and has no default, and reorderPages writes
-    // 0..n-1, so the end of the list is the highest one plus one.
-    const { data: last, error: seqError } = await supabase
+    // A new page has to land inside the part of the deck clients walk
+    // through. The deck ends at Summary, so a page added after it is never
+    // reached. A service page goes straight after the last service page
+    // before Summary; any other page goes just before Summary. The pages
+    // after that spot move down one. If there is no Summary page, it goes
+    // at the end as before. reorderPages writes 0..n-1, so whole numbers.
+    const { data: all, error: seqError } = await supabase
       .from("pages")
-      .select("sequence")
-      .order("sequence", { ascending: false })
-      .limit(1);
+      .select("id, slug, type, sequence")
+      .order("sequence", { ascending: true });
 
     if (seqError) throw seqError;
-    const sequence = last && last.length > 0 ? (last[0].sequence ?? -1) + 1 : 0;
+    const rows = all ?? [];
+    const summary = rows.find((row) => row.slug === "summary");
+    let sequence =
+      rows.length > 0 ? (rows[rows.length - 1].sequence ?? -1) + 1 : 0;
+
+    if (summary && typeof summary.sequence === "number") {
+      const summarySeq = summary.sequence;
+      const lastService = rows
+        .filter(
+          (row) =>
+            row.type === "service" &&
+            typeof row.sequence === "number" &&
+            row.sequence < summarySeq,
+        )
+        .pop();
+      sequence =
+        fields.type === "service" && lastService
+          ? (lastService.sequence as number) + 1
+          : summarySeq;
+
+      const toShift = rows
+        .filter((row) => typeof row.sequence === "number" && row.sequence >= sequence)
+        .reverse();
+      for (const row of toShift) {
+        const { error: shiftError } = await supabase
+          .from("pages")
+          .update({ sequence: (row.sequence as number) + 1 })
+          .eq("id", row.id);
+        if (shiftError) throw shiftError;
+      }
+    }
 
     const { data, error } = await supabase
       .from("pages")
@@ -86,7 +119,9 @@ export async function createPage(fields: {
         slug: fields.slug,
         type: fields.type,
         sequence,
-        visible: true,
+        // Starts hidden so a blank page never appears in live proposals.
+        // It is switched on from Content Pages, or for one proposal.
+        visible: false,
       })
       .select("id, slug, title, type, sequence, visible")
       .single();
