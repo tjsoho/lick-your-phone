@@ -148,6 +148,8 @@ export async function updateService(
  * What stands in the way of deleting a service, worked out before anyone is
  * asked to confirm, so the question on screen is the right one.
  *
+ * - `unsignedProposalCount`: draft or sent proposals with it on them. Those
+ *   block the delete too; if they are tests they can be deleted first.
  * - `proposalCount`: signed proposals with this service on them. Those are
  *   records of what a client agreed to, so the service can't be deleted, only
  *   hidden from new proposals.
@@ -160,7 +162,7 @@ export async function getServiceDeleteCheck(id: string) {
 
     const { data: lineItems, error: lineError } = await supabase
       .from("proposal_line_items")
-      .select("proposal_id")
+      .select("proposal_id, proposals!proposal_id ( status, signed_at )")
       .eq("service_id", id);
     if (lineError) throw lineError;
 
@@ -170,9 +172,20 @@ export async function getServiceDeleteCheck(id: string) {
       .eq("condition_service_id", id);
     if (condError) throw condError;
 
-    const proposalCount = new Set(
-      (lineItems ?? []).map((row) => row.proposal_id as string),
-    ).size;
+    const signedIds = new Set<string>();
+    const unsignedIds = new Set<string>();
+    for (const row of lineItems ?? []) {
+      const p = row.proposals as unknown as
+        | { status: string | null; signed_at: string | null }
+        | null;
+      const unsigned =
+        !!p &&
+        !p.signed_at &&
+        ["draft", "sent", "superseded"].includes(p.status ?? "");
+      (unsigned ? unsignedIds : signedIds).add(row.proposal_id as string);
+    }
+    const proposalCount = signedIds.size;
+    const unsignedProposalCount = unsignedIds.size;
     const intakeQuestions = Array.from(
       new Set(
         (conditions ?? [])
@@ -185,14 +198,17 @@ export async function getServiceDeleteCheck(id: string) {
       ),
     );
 
-    return { data: { proposalCount, intakeQuestions }, error: null };
+    return {
+      data: { proposalCount, unsignedProposalCount, intakeQuestions },
+      error: null,
+    };
   } catch (error) {
     return { data: null, error: (error as Error).message };
   }
 }
 
 /**
- * Deletes a service no signed proposal uses, with its tiers, lists, slide and
+ * Deletes a service no proposal uses, with its tiers, lists, slide and
  * that slide's per-proposal settings, all in one database transaction
  * (`delete_unused_service`). It refuses, and changes nothing, if the service
  * turns out to be in use.
@@ -209,7 +225,7 @@ export async function deleteService(id: string) {
         return {
           data: null,
           error:
-            "This service is on a signed proposal, so it can't be deleted. Hide it from new proposals instead.",
+            "This service is on a proposal, so it can't be deleted. Delete any test proposals that use it first, or hide it from proposals instead.",
         };
       }
       if (error.message.includes("service_has_intake_conditions")) {

@@ -81,7 +81,11 @@ interface ServiceFormProps {
 }
 
 /** What stands in the way of a delete, once it has been checked. */
-type DeleteCheck = { proposalCount: number; intakeQuestions: string[] };
+type DeleteCheck = {
+  proposalCount: number;
+  unsignedProposalCount: number;
+  intakeQuestions: string[];
+};
 
 const EASE = "ease-brand";
 
@@ -841,6 +845,7 @@ export default function ServiceForm({
             </div>
 
             {deletePanel.proposalCount > 0 ||
+            deletePanel.unsignedProposalCount > 0 ||
             deletePanel.intakeQuestions.length > 0 ? (
               <>
                 <h3
@@ -858,6 +863,24 @@ export default function ServiceForm({
                         : "proposals"}
                       . Signed proposals keep a record of what the client
                       agreed to, so the service has to stay.
+                    </p>
+                  )}
+                  {deletePanel.unsignedProposalCount > 0 && (
+                    <p>
+                      It is on {deletePanel.unsignedProposalCount}{" "}
+                      {deletePanel.unsignedProposalCount === 1
+                        ? "proposal that is"
+                        : "proposals that are"}{" "}
+                      not signed yet. If{" "}
+                      {deletePanel.unsignedProposalCount === 1 ? "it is a test" : "they are tests"},
+                      delete {deletePanel.unsignedProposalCount === 1 ? "it" : "them"} first in{" "}
+                      <Link
+                        href="/admin/proposals"
+                        className="font-semibold text-lyp-cherry hover:opacity-70"
+                      >
+                        Proposals
+                      </Link>
+                      , then delete the service.
                     </p>
                   )}
                   {deletePanel.intakeQuestions.length > 0 && (
@@ -932,7 +955,7 @@ export default function ServiceForm({
                   Delete {service.name}?
                 </h3>
                 <p className="mt-3 font-body text-[13px] leading-relaxed text-[#6B5A5A]">
-                  No signed proposal uses it. Its terms, its lists and its
+                  No proposal uses it. Its terms, its lists and its
                   slide are deleted with it. This cannot be undone.
                 </p>
                 <div className="mt-5 flex flex-wrap items-center justify-end gap-2.5">
