@@ -42,6 +42,8 @@ import SendProposalButton from "@/components/admin/SendProposalButton";
 import ProposalPortalLink from "@/components/admin/ProposalPortalLink";
 import { getProposalPresentation } from "@/server-actions/proposal-presentation";
 import { getProposalReview } from "@/server-actions/proposal-review";
+import DeleteProposalButton from "@/components/admin/DeleteProposalButton";
+import { proposalDeleteBlock } from "@/lib/delete-rules";
 
 interface InternalNote {
   id: string;
@@ -259,6 +261,26 @@ export default async function ProposalDetailPage({
 
   const events = auditEvents || [];
 
+  // What decides whether this proposal can be deleted. The server action
+  // checks again on delete; this only decides what the button says.
+  const [{ count: documentCount }, { count: intakeCount }] = await Promise.all([
+    supabase
+      .from("documents")
+      .select("id", { count: "exact", head: true })
+      .eq("proposal_id", id),
+    supabase
+      .from("intake_responses")
+      .select("id", { count: "exact", head: true })
+      .eq("proposal_id", id),
+  ]);
+  const deleteBlock = proposalDeleteBlock({
+    status: proposal.status,
+    signedAt: proposal.signed_at,
+    hasPayment: (proposal.payments?.length ?? 0) > 0,
+    hasDocument: (documentCount ?? 0) > 0,
+    hasIntake: (intakeCount ?? 0) > 0,
+  });
+
   // The account the client put on file, if they gave one. Only the name, the
   // last three digits and the authority date are read here: the numbers stay
   // encrypted in the row and come out one deliberate click at a time.
@@ -391,17 +413,29 @@ export default async function ProposalDetailPage({
     <div className="mx-auto max-w-[64rem]">
       {/* ─────────────── Header ─────────────── */}
       <header className="animate-rise mb-6">
-        <Link
-          href="/admin/proposals"
-          title="Back to all proposals"
-          className={`group inline-flex items-center gap-1.5 font-body text-[12px] font-semibold tracking-wide text-[#6B5A5A] transition-colors duration-500 ${EASE} hover:text-lyp-cherry`}
-        >
-          <ArrowLeft
-            strokeWidth={1.5}
-            className={`h-3.5 w-3.5 transition-transform duration-500 ${EASE} group-hover:-translate-x-0.5`}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Link
+            href="/admin/proposals"
+            title="Back to all proposals"
+            className={`group inline-flex items-center gap-1.5 font-body text-[12px] font-semibold tracking-wide text-[#6B5A5A] transition-colors duration-500 ${EASE} hover:text-lyp-cherry`}
+          >
+            <ArrowLeft
+              strokeWidth={1.5}
+              className={`h-3.5 w-3.5 transition-transform duration-500 ${EASE} group-hover:-translate-x-0.5`}
+            />
+            Back to proposals
+          </Link>
+
+          {/* Quiet on purpose, and always here: a signed proposal still
+              shows it, and clicking says why it cannot go. */}
+          <DeleteProposalButton
+            proposalId={id}
+            clientName={proposal.clients?.name ?? null}
+            venueName={proposal.venues?.name ?? null}
+            status={proposal.status}
+            blockReason={deleteBlock}
           />
-          Back to proposals
-        </Link>
+        </div>
 
         <div className="mt-4 flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
           <div>
