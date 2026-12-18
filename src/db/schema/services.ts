@@ -15,6 +15,12 @@ export const services = pgTable('services', {
   discountWindowHours: integer('discount_window_hours'),
   priceDisplayPeriod: text('price_display_period'),
   requiresOtherService: boolean('requires_other_service').default(false),
+  /**
+   * Which services this one needs, when requires_other_service is ticked. The
+   * client needs at least one of them. Null or empty keeps the older rule:
+   * any other service that does not itself need one.
+   */
+  requiredServiceIds: uuid('required_service_ids').array(),
   sequence: integer('sequence').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),

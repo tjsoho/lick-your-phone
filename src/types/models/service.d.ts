@@ -19,6 +19,8 @@ declare interface Service {
   discount_window_hours: number | null;
   price_display_period: string | null;
   requires_other_service: boolean;
+  /** When requires_other_service is ticked: at least one of these is needed. */
+  required_service_ids: string[] | null;
   sequence: number;
   billing_cycle_months: number;
 }

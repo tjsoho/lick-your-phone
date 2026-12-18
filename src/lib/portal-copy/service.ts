@@ -16,5 +16,6 @@ export const SERVICE_COPY: CopySlot[] = [
   { key: "added", label: "Decision card: added", default: "Added", hint: "The same card with the switch on. Shown on the rose, filled-in state." },
   { key: "paidInKind", label: "Decision card: service is complimentary", default: "Paid in kind", hint: "Replaces both of the above on a service billed in kind. The switch still adds and removes it." },
   { key: "signedNote", label: "Note once signed", default: "This has already been signed. Services can no longer be changed.", multiline: true },
+  { key: "requiresNamedNote", label: "Note when a named service is needed first", default: "Add {services} first to choose this.", hint: "Shown when this service is set to need particular services. {services} is replaced with their names, for example \"Meta Digital Ads or TikTok Digital Ads\".", multiline: true },
   { key: "requiresOtherNote", label: "Note when another service is needed first", default: "This service requires at least one other service to be selected first.", multiline: true },
 ];

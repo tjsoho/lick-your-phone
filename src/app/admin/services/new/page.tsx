@@ -1,10 +1,17 @@
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import ServiceForm from "@/components/admin/ServiceForm";
+import { getServices } from "@/server-actions/services";
 
 const EASE = "ease-brand";
 
-export default function NewServicePage() {
+export default async function NewServicePage() {
+  // Every existing service, for "which service does this one need".
+  const { data: otherServices } = await getServices<{
+    id: string;
+    name: string;
+  }>("id, name");
+
   return (
     <div className="mx-auto max-w-[80rem]">
       <header className="animate-rise mb-6">
@@ -31,7 +38,7 @@ export default function NewServicePage() {
         </h1>
       </header>
 
-      <ServiceForm />
+      <ServiceForm otherServices={otherServices} />
     </div>
   );
 }

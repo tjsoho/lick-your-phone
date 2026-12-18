@@ -21,6 +21,11 @@ const EASE = "ease-brand";
 
 const inputClasses = `w-full rounded-2xl border border-[#EFE6E6] bg-[#FBF8F8] px-4 py-2.5 font-body text-[13px] text-lyp-black outline-none transition-all duration-500 ${EASE} placeholder:text-[#9C8C8C] focus:border-lyp-cherry/30 focus:bg-lyp-white focus:shadow-[0_0_0_4px_rgba(178,38,38,0.07)]`;
 
+import ClientPricePreview, {
+  priceFieldLabel,
+  type PricingContext,
+} from "@/components/admin/services/ClientPricePreview";
+
 /* The page editor's own field label. 11px on a looser track, against the
  * admin's usual 10px at 0.22em: this screen stacks more labels than any
  * other, and at that size they stopped reading as words and became grey
@@ -52,6 +57,11 @@ export type OfferService = {
   billing: Billing | null;
   target_price_cents: number;
   price_display_period: string | null;
+  /**
+   * The standing discount, set on the full service record. When there is one,
+   * the prices typed here are offer prices and the slide shows more.
+   */
+  discount_pct?: number | null;
   terms: OfferTerm[];
 };
 
@@ -543,6 +553,15 @@ function AttachedOffer({
   const isRecurring = draft.billing === "recurring_monthly";
   const isComplimentary = draft.billing === "in_kind";
 
+  // What the client sees for each price box, worked out as it is typed.
+  const pricing: PricingContext = {
+    discountPct: service.discount_pct ?? null,
+    billing: draft.billing,
+    pricePeriod: draft.period,
+  };
+  const previewCents = (value: string) =>
+    isMoney(value) ? centsFromDollars(value) : null;
+
   return (
     <div className="space-y-6">
       {/* NOT THE NAME AGAIN. This strip used to repeat the service's name,
@@ -606,7 +625,7 @@ function AttachedOffer({
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
             <label htmlFor="offer-price" className={labelClasses}>
-              Price (AUD)
+              {priceFieldLabel(service.discount_pct)}
             </label>
             <input
               id="offer-price"
@@ -620,9 +639,15 @@ function AttachedOffer({
               className={cn(inputClasses, "mt-2 tabular-nums")}
             />
             <p className={hintClasses}>
-              In dollars, before GST. This is the figure on the slide
-              {isRecurring ? ", with each term below able to set its own." : "."}
+              In dollars, before GST.
+              {isRecurring ? " Each term below can set its own." : ""}
             </p>
+            {!(isRecurring && draft.terms.length > 0) && (
+              <ClientPricePreview
+                cents={previewCents(draft.price)}
+                pricing={pricing}
+              />
+            )}
           </div>
 
           {isRecurring && (
@@ -750,7 +775,11 @@ function AttachedOffer({
                           htmlFor={`term-price-${term.id}`}
                           className={labelClasses}
                         >
-                          Price (AUD)
+                          {service.discount_pct != null &&
+                          service.discount_pct > 0 &&
+                          service.discount_pct < 1
+                            ? "Offer price"
+                            : "Price"}
                         </label>
                         <input
                           id={`term-price-${term.id}`}
@@ -765,6 +794,11 @@ function AttachedOffer({
                         />
                       </div>
                     </div>
+                    <ClientPricePreview
+                      cents={previewCents(term.price)}
+                      pricing={pricing}
+                      className="mt-3 bg-lyp-white"
+                    />
                   </div>
                 );
               })}

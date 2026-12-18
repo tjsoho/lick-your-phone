@@ -18,6 +18,11 @@ import {
 import { formatCents } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import TierForm from "./TierForm";
+import {
+  clientPriceShort,
+  hasStandingDiscount,
+  type PricingContext,
+} from "./ClientPricePreview";
 
 interface Tier {
   id: string;
@@ -31,6 +36,10 @@ interface Tier {
 
 interface ServiceTiersSectionProps {
   serviceId: string;
+  /** The service's discount and cadence, as currently typed on the form. */
+  pricing: PricingContext;
+  /** Told how many tiers there are, whenever the list loads. */
+  onTierCountChange?: (count: number) => void;
 }
 
 const EASE = "ease-brand";
@@ -42,6 +51,8 @@ const iconButtonClasses = `flex h-7 w-7 items-center justify-center rounded-full
 
 export default function ServiceTiersSection({
   serviceId,
+  pricing,
+  onTierCountChange,
 }: ServiceTiersSectionProps) {
   const [tiers, setTiers] = useState<Tier[]>([]);
   const [loading, setLoading] = useState(true);
@@ -54,6 +65,7 @@ export default function ServiceTiersSection({
       const { data, error } = await getTiersByServiceId(serviceId);
       if (error) throw new Error(error);
       setTiers(data ?? []);
+      onTierCountChange?.((data ?? []).length);
     } catch (err) {
       toast.error((err as Error).message || "Failed to load tiers");
     } finally {
@@ -103,6 +115,14 @@ export default function ServiceTiersSection({
           <p className="mt-1.5 font-body text-[12px] text-[#6B5A5A]">
             Manage the pricing options for this service.
           </p>
+          {hasStandingDiscount(pricing.discountPct) && (
+            <p className="mt-2 font-body text-[12px] leading-relaxed text-[#6B5A5A]">
+              This service has a{" "}
+              {Math.round((pricing.discountPct as number) * 100)}% discount,
+              so the prices entered here are offer prices. &ldquo;Clients
+              see&rdquo; is the full price on the proposal.
+            </p>
+          )}
         </div>
         <button
           type="button"
@@ -155,7 +175,12 @@ export default function ServiceTiersSection({
                   <th className={thClasses}>Sequence</th>
                   <th className={thClasses}>Name</th>
                   <th className={thClasses}>Slug</th>
-                  <th className={thClasses}>Price (AUD)</th>
+                  <th className={thClasses}>
+                    {hasStandingDiscount(pricing.discountPct)
+                      ? "Offer price"
+                      : "Price"}
+                  </th>
+                  <th className={thClasses}>Clients see</th>
                   <th className={thClasses}>Billing Cycle</th>
                   <th className={cn(thClasses, "text-right")}>Actions</th>
                 </tr>
@@ -204,6 +229,9 @@ export default function ServiceTiersSection({
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 font-medium tabular-nums text-lyp-black">
                       {formatCents(tier.target_price_cents)}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 font-medium tabular-nums text-lyp-cherry">
+                      {clientPriceShort(tier.target_price_cents, pricing)}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 tabular-nums text-[#6B5A5A]">
                       {tier.billing_cycle_months}{" "}
@@ -256,6 +284,7 @@ export default function ServiceTiersSection({
             </h3>
             <TierForm
               serviceId={serviceId}
+              pricing={pricing}
               tier={editingTier ?? undefined}
               onSuccess={() => {
                 setIsModalOpen(false);

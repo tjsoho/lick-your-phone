@@ -1,9 +1,8 @@
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
-import { getService } from "@/server-actions/services";
+import { getService, getServices } from "@/server-actions/services";
 import { notFound } from "next/navigation";
-import ServiceForm from "@/components/admin/ServiceForm";
-import ServiceTiersSection from "@/components/admin/services/ServiceTiersSection";
+import ServiceEditor from "@/components/admin/services/ServiceEditor";
 
 const EASE = "ease-brand";
 
@@ -15,6 +14,12 @@ export default async function EditServicePage({
   const { slug } = await params;
   const { data: service, error } = await getService(slug);
   if (error || !service) return notFound();
+
+  // Every other service, for "which service does this one need".
+  const { data: allServices } = await getServices<{ id: string; name: string }>(
+    "id, name",
+  );
+  const otherServices = allServices.filter((other) => other.id !== service.id);
 
   return (
     <div className="mx-auto max-w-[80rem]">
@@ -42,20 +47,7 @@ export default async function EditServicePage({
         </h1>
       </header>
 
-      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-3">
-        <div
-          className="animate-rise lg:col-span-2"
-          style={{ animationDelay: "80ms" }}
-        >
-          <ServiceForm service={service} />
-        </div>
-        <div
-          className="animate-rise lg:col-span-1"
-          style={{ animationDelay: "140ms" }}
-        >
-          <ServiceTiersSection serviceId={service.id} />
-        </div>
-      </div>
+      <ServiceEditor service={service} otherServices={otherServices} />
     </div>
   );
 }

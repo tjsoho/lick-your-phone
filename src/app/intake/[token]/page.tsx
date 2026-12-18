@@ -152,7 +152,7 @@ export default async function IntakeRoutePage({ params }: Props) {
     await getServices<ServiceWithTiersWithInclusionsWithObligationsWithDisclaimers>(
       `id, slug, name, billing, term, target_price_cents,
        discount_pct, discount_window_hours, price_display_period,
-       requires_other_service, sequence, billing_cycle_months,
+       requires_other_service, required_service_ids, sequence, billing_cycle_months,
        service_tiers ( id, slug, name, target_price_cents, sequence, billing_cycle_months ),
        service_inclusions ( id, text, sequence ),
        service_client_obligations ( id, text, sequence ),
