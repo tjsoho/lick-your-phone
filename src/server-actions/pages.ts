@@ -320,7 +320,7 @@ export async function getPageWithBlocks(id: string) {
       .from("pages")
       .select(
         `id, slug, title, type, sequence, visible, service_id, featured_image, image_position, layout, copy,
-         content_blocks ( id, type, content, sequence )`
+         content_blocks ( id, type, content, sequence, placement )`
       )
       .eq("id", id)
       .single();
@@ -339,11 +339,18 @@ export async function upsertContentBlock(
     type: string;
     content: unknown;
     sequence: number;
+    /**
+     * Above or below what's included, on a service slide. Left out, the
+     * block keeps whatever it had, so a reorder never moves it.
+     */
+    placement?: "above" | "below" | null;
   },
 ) {
   try {
     const supabase = await createClient();
     const now = new Date().toISOString();
+    const placement =
+      block.placement === undefined ? {} : { placement: block.placement };
 
     if (block.id) {
       // update
@@ -353,10 +360,11 @@ export async function upsertContentBlock(
           type: block.type,
           content: block.content,
           sequence: block.sequence,
+          ...placement,
           updated_at: now,
         })
         .eq("id", block.id)
-        .select("id, type, content, sequence")
+        .select("id, type, content, sequence, placement")
         .single();
       if (error) throw error;
       revalidatePath(`/admin/pages/${block.page_id}`);
@@ -370,8 +378,9 @@ export async function upsertContentBlock(
           type: block.type,
           content: block.content,
           sequence: block.sequence,
+          ...placement,
         })
-        .select("id, type, content, sequence")
+        .select("id, type, content, sequence, placement")
         .single();
       if (error) throw error;
       revalidatePath(`/admin/pages/${block.page_id}`);

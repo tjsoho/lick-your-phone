@@ -142,7 +142,7 @@ export default async function PagePreviewRoute({
       .from("pages")
       .select(
         `id, type, slug, title, sequence, service_id, featured_image, image_position, layout, copy,
-         content_blocks ( id, type, content, sequence )`,
+         content_blocks ( id, type, content, sequence, placement )`,
       )
       .eq("id", id)
       .single(),

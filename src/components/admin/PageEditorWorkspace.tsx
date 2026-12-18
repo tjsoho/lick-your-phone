@@ -3,7 +3,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ExternalLink, Monitor, Smartphone } from "lucide-react";
-import { ContentBlocksEditor } from "@/components/admin/ContentBlocksEditor";
+import {
+  ContentBlocksEditor,
+  type PlatformLogo,
+} from "@/components/admin/ContentBlocksEditor";
 import { PageSettingsForm } from "@/components/admin/PageSettingsForm";
 import { PageLayoutPicker } from "@/components/admin/PageLayoutPicker";
 import {
@@ -28,6 +31,7 @@ type Block = {
   type: string | null;
   content: unknown;
   sequence: number | null;
+  placement?: "above" | "below" | null;
 };
 
 type Props = {
@@ -48,6 +52,8 @@ type Props = {
   offerService: OfferService | null;
   /** The catalogue, so a page with nothing on it can attach one from here. */
   attachableServices: AttachableService[];
+  /** Platform logos already on other service slides, offered as one-click choices. */
+  platformLogos?: PlatformLogo[];
 };
 
 /** The slide is designed for a wide screen; the frame renders at that size
@@ -72,6 +78,7 @@ export default function PageEditorWorkspace({
   serviceName,
   offerService,
   attachableServices,
+  platformLogos = [],
 }: Props) {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const shellRef = useRef<HTMLDivElement>(null);
@@ -279,6 +286,8 @@ export default function PageEditorWorkspace({
             pageId={pageId}
             initialBlocks={initialBlocks}
             onDraftChange={handleBlocks}
+            isServicePage={isServicePage}
+            platformLogos={platformLogos}
           />
         </section>
 
