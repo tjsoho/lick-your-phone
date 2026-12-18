@@ -7,7 +7,7 @@
  *
  * These checks decide what the buttons offer. The server action runs them
  * again on fresh data, and the database functions in
- * drizzle/0013_admin_delete_records.sql run them a third time inside the
+ * drizzle/0014_admin_delete_records.sql run them a third time inside the
  * delete itself, so a stale page can never get past them.
  *
  * Pure functions with no server imports, so the browser can use them too.
